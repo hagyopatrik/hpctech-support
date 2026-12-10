@@ -72,3 +72,24 @@ docker compose up -d --build
 - `/tech` (session cookie):
   - `connect {id, password}` → `connected` / `connect-fail {reason}`
   - commands: `install|uninstall|tweaks {ids}`, `update`, `refresh`, `cancel`, `disconnect`
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- **Committers and reviewers:** members of the [HPC Tech](https://github.com/hagyopatrik) GitHub account
+- **Approvers:** the repository owner approves every signing request
+- Only builds made by this repository's GitHub Actions workflow, from the `main` branch, are signed. Code from hpctech-installer is pulled in at build time.
+
+## Privacy
+
+The program sends nothing anywhere, except to the HPC Tech relay server while it is open and the customer has handed over the ID and password:
+- the computer name, manufacturer, model and Windows version
+- the list of installed programs
+- the steps of the running installs (log)
+
+It sends no personal files or screen contents. Closing the window ends the connection. The program also downloads the list of available programs (`apps.json`) from GitHub.
+
+## License
+
+[MIT](LICENSE)

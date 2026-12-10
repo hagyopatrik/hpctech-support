@@ -81,7 +81,19 @@ namespace HpcTech.Support
         {
             try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch { }
             var opt = Options.Parse(args);
-            if (opt.SelfTest) return SelfTest(opt);
+            if (opt.SelfTest)
+            {
+                // Hard stop: the PowerShell runspace thread is a foreground thread and
+                // must never keep the process (or a CI job) alive.
+                var watchdog = new Thread(() =>
+                {
+                    Thread.Sleep(TimeSpan.FromMinutes(4));
+                    try { if (opt.Out != null) File.WriteAllText(opt.Out, "{\"ok\":false,\"error\":\"timeout\"}", Encoding.UTF8); } catch { }
+                    Environment.Exit(2);
+                }) { IsBackground = true };
+                watchdog.Start();
+                Environment.Exit(SelfTest(opt));
+            }
 
             var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
             app.DispatcherUnhandledException += (s, e) =>
@@ -90,7 +102,10 @@ namespace HpcTech.Support
                 e.Handled = true;
             };
             var ui = new SupportWindow(opt);
-            return app.Run(ui.Window);
+            int code = app.Run(ui.Window);
+            // the engine's runspace thread would otherwise keep the process alive in the background
+            Environment.Exit(code);
+            return code;
         }
 
         /// <summary>

@@ -13,6 +13,7 @@ permissions:
 jobs:
   agent:
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -30,16 +31,39 @@ jobs:
         run: dotnet build agent/HpcTechSupport.csproj -c Release -o out -p:Version=1.0.${{ github.run_number }}
 
       - name: Self-test on Windows
+        timeout-minutes: 6
         shell: powershell
         run: |
-          $p = Start-Process -FilePath out/HPCTech-Tavsegitseg.exe -ArgumentList '--selftest','--out','selftest.json','--relay','wss://support.hpctech.hu/agent' -Wait -PassThru
+          $p = Start-Process -FilePath out/HPCTech-Tavsegitseg.exe -ArgumentList '--selftest','--out','selftest.json','--relay','wss://support.hpctech.hu/agent' -PassThru
+          if (-not $p.WaitForExit(300000)) { $p.Kill(); throw 'self-test hung' }
           Get-Content selftest.json
           if ($p.ExitCode -ne 0) { throw "self-test failed ($($p.ExitCode))" }
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload unsigned build
+        id: unsigned
+        uses: actions/upload-artifact@v4
         with:
           name: HPCTech-Tavsegitseg
           path: out/HPCTech-Tavsegitseg.exe
+
+      # Code signing via SignPath Foundation. Turns on once the repository
+      # variable SIGNPATH_ORGANIZATION_ID and the secret SIGNPATH_API_TOKEN exist.
+      - name: Sign with SignPath
+        if: github.ref == 'refs/heads/main' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: hpctech-support
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: out-signed
+
+      - name: Use signed exe
+        if: github.ref == 'refs/heads/main' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        shell: powershell
+        run: Copy-Item out-signed/HPCTech-Tavsegitseg.exe out/HPCTech-Tavsegitseg.exe -Force
 
       - name: Publish release
         if: github.ref == 'refs/heads/main'
