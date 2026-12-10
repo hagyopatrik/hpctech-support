@@ -104,6 +104,23 @@
   .hempty { color: var(--muted); margin-top: 40px; text-align: center; }
   #printReport { display: none; }
 
+  /* drivers */
+  .drow { display: grid; grid-template-columns: 22px 1fr auto; gap: 12px; align-items: start; padding: 11px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 6px; cursor: pointer; user-select: none; }
+  .drow:hover { background: var(--surface-h); border-color: var(--line-h); }
+  .drow.sel { border-color: var(--mint); background: #183A33; }
+  .drow.dis { opacity: .5; cursor: default; }
+  .drow .box { position: static; margin-top: 2px; width: 18px; height: 18px; border-radius: 5px; border: 1.5px solid #4A6A72; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: var(--bg); }
+  .drow.sel .box { background: var(--mint); border-color: var(--mint); }
+  .drow .n { font-weight: 600; word-break: break-word; }
+  .drow .v { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .drow .v b { color: var(--text); font-weight: 600; }
+  .drow .st { font-size: 12px; color: var(--muted); text-align: right; white-space: nowrap; padding-top: 2px; }
+  .st.mint { color: var(--mint); } .st.amber { color: var(--amber); } .st.danger { color: var(--danger); }
+  .tag.bios, .tag.firmware { color: var(--amber); border-color: #5A4A2B; }
+  .tag.app { color: #8FD9E8; border-color: #2B4F5A; }
+  .notes { margin-top: 14px; }
+  .notes div { font-size: 13px; color: var(--amber); margin-bottom: 4px; }
+
   @media print {
     @page { size: A4; margin: 14mm; }
     body { background: #fff !important; color: #1A2427; font-size: 11pt; }
@@ -193,6 +210,7 @@
     <button data-page="apps" class="on">Alkalmazások</button>
     <button data-page="tweaks">Rendszerbeállítások</button>
     <button data-page="health">Gépállapot</button>
+    <button data-page="drivers">Illesztőprogramok</button>
     <button data-page="log">Napló</button>
     <div class="grow"></div>
     <div class="who">Ügyfél<b id="whoId"></b></div>
@@ -220,9 +238,17 @@
       <button class="btn" id="printBtn" disabled>Riport nyomtatása / PDF</button>
       <button class="btn primary" id="healthBtn">Felmérés indítása</button>
     </div>
+    <div class="toolbar hidden" id="driversBar">
+      <span style="color:var(--muted)">Windows Update + gyártói frissítések (Dell, Lenovo, HP). Csak a bepipáltak települnek.</span>
+      <div class="spacer"></div>
+      <button class="btn" id="drvRecBtn" title="Csak illesztőprogramok (BIOS, firmware és alkalmazás nélkül)">Ajánlottak</button>
+      <button class="btn" id="drvNoneBtn">Egyik sem</button>
+      <button class="btn primary" id="drvScanBtn">Keresés</button>
+    </div>
     <div class="page" id="appsPage"></div>
     <div class="page hidden" id="tweaksPage"></div>
     <div class="page hidden" id="healthPage"><div class="hempty" id="healthEmpty">Még nincs felmérés. Indítsd el a „Felmérés indítása” gombbal (kb. 1 perc).</div><div id="healthBody"></div></div>
+    <div class="page hidden" id="driversPage"><div class="hempty" id="drvEmpty">Még nem volt keresés. Indítsd a „Keresés” gombbal (pár perc, a gépen semmit nem változtat).</div><div id="drvBody"></div></div>
     <div class="page hidden" id="logPage"><div id="log"></div></div>
     <footer>
       <div class="status"><div class="txt" id="statusTxt">Kapcsolódás…</div><div class="bar"><i id="bar"></i></div></div>
@@ -231,6 +257,7 @@
       <button class="btn danger" id="uninstallBtn">Eltávolítás</button>
       <button class="btn primary" id="installBtn">Telepítés</button>
       <button class="btn primary hidden" id="applyBtn">Beállítások alkalmazása</button>
+      <button class="btn primary hidden" id="drvInstallBtn">Kiválasztottak telepítése</button>
     </footer>
   </main>
 </section>
@@ -310,13 +337,14 @@ function handle(m) {
 
 // ---------------- session ----------------
 function startSession(id, pc) {
-  S = { id, catalog: [], tweaks: [], installed: new Set(), sel: [], tsel: new Set(), busy: false, mode: '', tiles: {}, ttiles: {}, ready: false, defaultPack: [] };
+  S = { id, drv: { items: [], sel: new Set(), rows: {} }, catalog: [], tweaks: [], installed: new Set(), sel: [], tsel: new Set(), busy: false, mode: '', tiles: {}, ttiles: {}, ready: false, defaultPack: [] };
   $('whoId').textContent = id.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3');
   $('pcName').textContent = pc || 'Ügyfél gépe';
   $('pcSub').textContent = '';
   $('log').textContent = '';
   $('appsPage').textContent = ''; $('tweaksPage').textContent = '';
   $('healthBody').textContent = ''; $('healthEmpty').classList.remove('hidden'); $('printBtn').disabled = true;
+  $('drvBody').textContent = ''; $('drvEmpty').classList.remove('hidden');
   $('hCustomer') && ($('hCustomer').value = ''); $('hNote') && ($('hNote').value = '');
   $('banner').classList.add('hidden');
   setStatus('Adatok lekérése az ügyfél gépéről…', 0);
@@ -368,11 +396,18 @@ function agentMsg(m) {
       setStatus(t, 1);
       addLog('', 'Gray'); addLog('==== ' + t, 'Cyan');
       if (S.mode === 'install' || S.mode === 'uninstall') clearSel();
+      if (S.mode === 'driverinstall') { S.drv.sel.clear(); paintDrivers(); updateButtons(); }
       return;
     }
     case 'busy': setBusy(!!m.Busy, m.Mode); return;
     case 'finished': setBusy(false); return;
     case 'error': addLog('[!!] ' + m.Text, 'Red'); setStatus(m.Text, 0); return;
+    case 'drivers':
+      S.drv = { items: arr(m.Items), notes: arr(m.Notes), sel: new Set(), rows: {} };
+      renderDrivers();
+      setStatus(`Keresés kész: ${S.drv.items.length} elérhető frissítés.`, 1);
+      return;
+    case 'driver': setDriver(m.Key, m.Status); return;
     case 'health':
       S.health = m.Report || null;
       renderHealth();
@@ -536,6 +571,9 @@ function updateButtons() {
   $('applyBtn').disabled = !idle || S.tsel.size === 0;
   $('refreshBtn').disabled = !idle;
   $('healthBtn').disabled = !idle;
+  $('drvScanBtn').disabled = !idle;
+  $('drvInstallBtn').disabled = !idle || S.drv.sel.size === 0;
+  $('drvInstallBtn').textContent = S.drv.sel.size ? `Kiválasztottak telepítése (${S.drv.sel.size})` : 'Kiválasztottak telepítése';
   $('printBtn').disabled = !S.health;
   $('installBtn').textContent = S.sel.length ? `Telepítés (${S.sel.length})` : 'Telepítés';
   $('applyBtn').textContent = S.tsel.size ? `Beállítások alkalmazása (${S.tsel.size})` : 'Beállítások alkalmazása';
@@ -548,13 +586,16 @@ function setPage(p) {
   $('tweaksPage').classList.toggle('hidden', p !== 'tweaks');
   $('logPage').classList.toggle('hidden', p !== 'log');
   $('healthPage').classList.toggle('hidden', p !== 'health');
+  $('driversPage').classList.toggle('hidden', p !== 'drivers');
+  $('driversBar').classList.toggle('hidden', p !== 'drivers');
   $('appsBar').classList.toggle('hidden', p !== 'apps');
   $('tweaksBar').classList.toggle('hidden', p !== 'tweaks');
   $('healthBar').classList.toggle('hidden', p !== 'health');
-  const tw = p === 'tweaks', hp = p === 'health';
+  const tw = p === 'tweaks', hp = p === 'health' || p === 'drivers';
   $('installBtn').classList.toggle('hidden', tw || hp);
   $('uninstallBtn').classList.toggle('hidden', tw || hp);
   $('updateBtn').classList.toggle('hidden', tw || hp);
+  $('drvInstallBtn').classList.toggle('hidden', p !== 'drivers');
   $('applyBtn').classList.toggle('hidden', !tw);
   if (p === 'log') $('logPage').scrollTop = $('logPage').scrollHeight;
 }
@@ -566,6 +607,75 @@ function runApps(mode) {
   send({ t: mode, ids: items.map((x) => x.Id) });
   setBusy(true, mode);
   setStatus('Parancs elküldve…', 0);
+}
+
+// ---------------- drivers ----------------
+const KIND = { bios: 'BIOS', firmware: 'firmware', app: 'alkalmazás', driver: '' };
+function renderDrivers() {
+  const body = $('drvBody'); body.textContent = ''; S.drv.rows = {};
+  $('drvEmpty').classList.add('hidden');
+  const items = S.drv.items;
+  if (S.drv.notes.length) {
+    const n = el('div', 'notes');
+    for (const t of S.drv.notes) n.appendChild(el('div', '', '⚠ ' + t));
+    body.appendChild(n);
+  }
+  if (!items.length) { body.appendChild(el('div', 'hempty', 'Nincs elérhető illesztőprogram-, BIOS- vagy firmware-frissítés.')); updateButtons(); return; }
+  const order = ['Dell', 'Lenovo', 'HP', 'Windows Update'];
+  const sources = [...new Set(items.map((x) => x.Source))].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  for (const src of sources) {
+    const list = items.filter((x) => x.Source === src);
+    body.appendChild(el('h2', '', src === 'Windows Update' ? `Windows Update (${list.length})` : `${src} gyártói frissítések (${list.length})`));
+    for (const it of list) {
+      const row = el('div', 'drow');
+      const box = el('div', 'box');
+      const mid = el('div');
+      const name = el('div', 'n', it.Name || '(névtelen)');
+      if (KIND[it.Kind]) name.appendChild(el('span', 'tag ' + it.Kind, KIND[it.Kind]));
+      const v = el('div', 'v');
+      if (it.Current || it.New) {
+        v.append(document.createTextNode(it.Current ? 'Jelenlegi: ' + it.Current + '  →  ' : 'Új verzió: '));
+        v.appendChild(el('b', '', it.New || '?'));
+      }
+      const extra = [it.Category, it.Date, it.Size].filter(Boolean).join(' · ');
+      if (extra) v.appendChild(document.createTextNode((v.childNodes.length ? '  ·  ' : '') + extra));
+      mid.append(name, v);
+      const st = el('div', 'st', it.Installable ? '' : 'Egyenként nem telepíthető');
+      row.append(box, mid, st);
+      if (!it.Installable) row.classList.add('dis');
+      row.onclick = () => {
+        if (S.busy || !it.Installable) return;
+        S.drv.sel.has(it.Key) ? S.drv.sel.delete(it.Key) : S.drv.sel.add(it.Key);
+        paintDrivers(); updateButtons();
+      };
+      body.appendChild(row);
+      S.drv.rows[it.Key] = { row, box, st, it };
+    }
+  }
+  paintDrivers(); updateButtons();
+}
+function paintDrivers() {
+  for (const [k, r] of Object.entries(S.drv.rows)) {
+    const on = S.drv.sel.has(k);
+    r.row.classList.toggle('sel', on); r.box.textContent = on ? '✓' : '';
+  }
+}
+function setDriver(key, st) {
+  const r = S.drv.rows[key]; if (!r) return;
+  const [txt, cls] = statusView(st, 'driverinstall');
+  r.st.textContent = txt; r.st.className = 'st' + (cls ? ' ' + cls : '');
+}
+function installDrivers() {
+  const sel = S.drv.items.filter((x) => S.drv.sel.has(x.Key));
+  if (!sel.length) return;
+  const risky = sel.filter((x) => x.Kind === 'bios' || x.Kind === 'firmware');
+  let msg = `${sel.length} frissítés települ az ügyfél gépére:\n\n` + sel.map((x) => '• ' + x.Name).join('\n');
+  if (risky.length) msg += '\n\nFIGYELEM: BIOS/firmware is van köztük. A gép legyen töltőre dugva, és frissítés közben ne kapcsolják ki. A BitLocker egy újraindításig fel lesz függesztve.';
+  if (!confirm(msg + '\n\nMehet?')) return;
+  S.mode = 'driverinstall';
+  send({ t: 'driverinstall', ids: sel.map((x) => x.Key) });
+  setBusy(true, 'driverinstall');
+  setStatus('Telepítés indítása…', 0);
 }
 
 // ---------------- health report ----------------
@@ -736,6 +846,10 @@ $('applyBtn').onclick = () => {
 };
 $('healthBtn').onclick = () => { S.mode = 'health'; send({ t: 'health' }); setBusy(true, 'health'); setStatus('Gépállapot felmérése… (kb. 1 perc)', 0); };
 $('printBtn').onclick = printHealth;
+$('drvScanBtn').onclick = () => { S.mode = 'drivers'; send({ t: 'drivers' }); setBusy(true, 'drivers'); setStatus('Frissítések keresése… (pár perc)', 0); };
+$('drvInstallBtn').onclick = installDrivers;
+$('drvRecBtn').onclick = () => { S.drv.sel = new Set(S.drv.items.filter((x) => x.Installable && (x.Kind === 'driver')).map((x) => x.Key)); paintDrivers(); updateButtons(); };
+$('drvNoneBtn').onclick = () => { S.drv.sel.clear(); paintDrivers(); updateButtons(); };
 $('cancelBtn').onclick = () => { send({ t: 'cancel' }); $('cancelBtn').disabled = true; setStatus('Megszakítás az aktuális lépés után…', 0); };
 window.addEventListener('beforeunload', (e) => { if (S && S.busy) { e.preventDefault(); e.returnValue = ''; } });
 

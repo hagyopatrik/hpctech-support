@@ -5,6 +5,7 @@
 #   CatalogUrl, CatalogJson - live app list + embedded fallback
 #   Busy, Cancel, JobMode, JobIds, JobTweaks
 # Job-Health is read-only: it only collects data for the health report.
+# Job-DriverScan only lists updates; Job-DriverInstall installs the ticked keys.
 # Only the Job-* functions below are ever called by the C# side.
 
 $ErrorActionPreference = 'Continue'
@@ -465,12 +466,340 @@ function Job-Health {
     Send-UI @{ T = 'health'; Report = $r }
 }
 
+# ---------------- Illesztőprogram-frissítések ----------------
+# Job-DriverScan lists available driver / BIOS / firmware updates from Windows
+# Update (any PC) and the vendor tool (Dell, Lenovo, HP). Job-DriverInstall
+# installs only the items the technician ticked, by their scan keys.
+$script:DriverCache = New-Object System.Collections.ArrayList
+$script:DrvNotes = New-Object System.Collections.ArrayList
+
+function Get-DrvProp($o, [string]$Name) {
+    if ($o -and $o.PSObject.Properties[$Name]) { return "$($o.$Name)".Trim() }
+    return ''
+}
+function Get-DrvVersionFromTitle([string]$t) {
+    $m = [regex]::Matches($t, '\d+(\.\d+){2,}')
+    if ($m.Count) { return $m[$m.Count - 1].Value }
+    return ''
+}
+function Get-DrvKind([string]$text) {
+    if ($text -match 'BIOS|UEFI') { return 'bios' }
+    if ($text -match 'Firmware') { return 'firmware' }
+    if ($text -match 'Application|Software|Utility|Alkalmaz') { return 'app' }
+    return 'driver'
+}
+function Format-DrvSize($bytes) {
+    try { $b = [double]$bytes } catch { return '' }
+    if ($b -le 0) { return '' }
+    if ($b -lt 1MB) { return '<1 MB' }
+    return ('{0:N0} MB' -f ($b / 1MB))
+}
+function New-DrvItem([string]$Source, [string]$Name, [string]$Kind, [string]$Category, [string]$Current, [string]$New,
+                     [string]$Date, $Size, [bool]$Installable, $Ref) {
+    $key = '{0}:{1}' -f ($Source.ToLower() -replace '[^a-z]', ''), $script:DriverCache.Count
+    [void]$script:DriverCache.Add(@{ Key = $key; Source = $Source; Kind = $Kind; Name = $Name; Ref = $Ref; Installable = $Installable })
+    return @{ Key = $key; Source = $Source; Name = $Name; Kind = $Kind; Category = $Category; Current = $Current; New = $New
+              Date = $Date; Size = (Format-DrvSize $Size); Installable = $Installable }
+}
+function Add-DrvNote([string]$Text) { [void]$script:DrvNotes.Add($Text); Write-Out "  $Text" 'Yellow' }
+
+function Invoke-DrvProcess([string]$File, [string[]]$Arguments, [int]$TimeoutMin = 30) {
+    $p = Start-Process -FilePath $File -ArgumentList $Arguments -WindowStyle Hidden -PassThru -ErrorAction Stop
+    if (-not $p.WaitForExit($TimeoutMin * 60000)) { try { $p.Kill() } catch {}; throw "időtúllépés ($TimeoutMin perc)" }
+    return $p.ExitCode
+}
+function Invoke-DrvDownload([string]$Url) {
+    $dir = Join-Path $env:TEMP 'hpctech-drivers'
+    New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    $name = [IO.Path]::GetFileName(([uri]$Url).AbsolutePath)
+    $file = Join-Path $dir $name
+    Write-Out "  Letöltés: $name" 'Gray'
+    (New-Object Net.WebClient).DownloadFile($Url, $file)
+    return $file
+}
+
+# ---- Windows Update ----
+function Get-WuDriverUpdates {
+    $session = New-Object -ComObject Microsoft.Update.Session
+    $searcher = $session.CreateUpdateSearcher()
+    $criteria = "IsInstalled=0 and Type='Driver' and IsHidden=0"
+    $res = $null
+    try { $searcher.ServerSelection = 2; $res = $searcher.Search($criteria) }   # 2 = Windows Update, not WSUS
+    catch { $searcher.ServerSelection = 0; $res = $searcher.Search($criteria) }
+
+    $installed = @{}
+    try {
+        foreach ($d in @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction Stop)) {
+            $hw = "$($d.HardWareID)".ToLower()
+            if ($hw -and -not $installed.ContainsKey($hw)) { $installed[$hw] = "$($d.DriverVersion)" }
+        }
+    } catch {}
+
+    foreach ($u in $res.Updates) {
+        $hw = "$($u.DriverHardwareID)".ToLower()
+        $cur = ''; if ($hw -and $installed.ContainsKey($hw)) { $cur = $installed[$hw] }
+        $kind = 'driver'; if ("$($u.DriverClass)" -match 'Firmware') { $kind = 'firmware' }
+        $date = ''; try { if ($u.DriverVerDate) { $date = ([datetime]$u.DriverVerDate).ToString('yyyy.MM.dd.') } } catch {}
+        $size = 0; try { $size = $u.MaxDownloadSize } catch {}
+        New-DrvItem 'Windows Update' "$($u.Title)" $kind "$($u.DriverClass)" $cur (Get-DrvVersionFromTitle "$($u.Title)") $date $size $true $u
+    }
+}
+
+function Install-WuDriver($d) {
+    $u = $d.Ref
+    $session = New-Object -ComObject Microsoft.Update.Session
+    $coll = New-Object -ComObject Microsoft.Update.UpdateColl
+    if (-not $u.EulaAccepted) { $u.AcceptEula() }
+    [void]$coll.Add($u)
+    $dl = $session.CreateUpdateDownloader(); $dl.Updates = $coll
+    $dr = $dl.Download()
+    if ($dr.ResultCode -ne 2 -and $dr.ResultCode -ne 3) { Write-Out "  Letöltés sikertelen (kód: $($dr.ResultCode))" 'Red'; return 'Failed' }
+    $inst = $session.CreateUpdateInstaller(); $inst.Updates = $coll
+    try { $inst.ForceQuiet = $true } catch {}
+    $ir = $inst.Install()
+    if ($ir.ResultCode -eq 2 -or $ir.ResultCode -eq 3) { if ($ir.RebootRequired) { return 'Reboot' }; return 'OK' }
+    Write-Out "  Telepítés sikertelen (kód: $($ir.ResultCode), HResult: $('0x{0:X8}' -f $ir.HResult))" 'Red'
+    return 'Failed'
+}
+
+# ---- Dell (Dell Command Update) ----
+function Get-DcuCli {
+    foreach ($p in @("$env:ProgramFiles\Dell\CommandUpdate\dcu-cli.exe", "${env:ProgramFiles(x86)}\Dell\CommandUpdate\dcu-cli.exe")) {
+        if ($p -and (Test-Path -LiteralPath $p)) { return $p }
+    }
+    return $null
+}
+function Get-DellUpdates {
+    $cli = Get-DcuCli
+    if (-not $cli) {
+        $app = $sync.Flat | Where-Object { $_.Id -eq 'Dell.CommandUpdate' } | Select-Object -First 1
+        if ($app) {
+            Write-Out '  A Dell Command Update hiányzik, telepítés...' 'Gray'
+            [void](Install-App $app)
+            $cli = Get-DcuCli
+            if ($cli) { Add-DrvNote 'A kereséshez telepítve lett a Dell Command Update.' }
+        }
+    }
+    if (-not $cli) { Add-DrvNote 'Dell Command Update nem érhető el, ezért csak a Windows Update-es lista készült el.'; return }
+    $dir = Join-Path $env:TEMP ('hpctech-dcu-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    $code = Invoke-DrvProcess $cli @('/scan', '-silent', "-report=`"$dir`"") 20
+    $xmlFile = Get-ChildItem -LiteralPath $dir -Filter '*.xml' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $xmlFile) {
+        if ($code -ne 0 -and $code -ne 500) { Add-DrvNote "Dell Command Update keresési hiba (kód: $code)." }
+        return
+    }
+    [xml]$x = Get-Content -LiteralPath $xmlFile.FullName -Raw
+    Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+    foreach ($u in @($x.updates.update)) {
+        if (-not $u) { continue }
+        $file = Get-DrvProp $u 'file'
+        $cat = @((Get-DrvProp $u 'category'), (Get-DrvProp $u 'urgency')) | Where-Object { $_ }
+        New-DrvItem 'Dell' (Get-DrvProp $u 'name') (Get-DrvKind (Get-DrvProp $u 'type')) ($cat -join ' · ') '' (Get-DrvProp $u 'version') `
+            (Get-DrvProp $u 'date') (Get-DrvProp $u 'bytes') ([bool]$file) @{ File = $file }
+    }
+}
+function Install-DellUpdate($d) {
+    $f = "$($d.Ref.File)"
+    $url = $(if ($f -match '^https?://') { $f } else { 'https://downloads.dell.com/' + $f.TrimStart('/') })
+    $exe = Invoke-DrvDownload $url
+    $code = Invoke-DrvProcess $exe @('/s', "/l=`"$exe.log`"")
+    Remove-Item -LiteralPath $exe -Force -ErrorAction SilentlyContinue
+    switch ($code) {
+        0 { return 'OK' }
+        2 { return 'Reboot' }
+        6 { return 'Reboot' }
+        3 { return 'Already' }
+    }
+    Write-Out "  A Dell csomag hibakóddal tért vissza: $code" 'Red'
+    return 'Failed'
+}
+
+# ---- Lenovo (LSUClient) ----
+function Import-GalleryModule([string]$Name) {
+    if (-not (Get-Module -ListAvailable -Name $Name)) {
+        Write-Out "  $Name modul telepítése (PowerShell Gallery)..." 'Gray'
+        $nuget = Get-PackageProvider -ListAvailable -Name NuGet -ErrorAction SilentlyContinue | Where-Object { $_.Version -ge [version]'2.8.5.201' }
+        if (-not $nuget) { Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force -Scope AllUsers -ErrorAction Stop | Out-Null }
+        Install-Module -Name $Name -Repository PSGallery -Scope AllUsers -Force -AllowClobber -ErrorAction Stop
+        Add-DrvNote "A kereséshez telepítve lett a(z) $Name PowerShell-modul."
+    }
+    Import-Module $Name -ErrorAction Stop
+}
+function Get-LenovoUpdates {
+    Import-GalleryModule 'LSUClient'
+    foreach ($p in @(Get-LSUpdate -ErrorAction Stop)) {
+        if (-not $p) { continue }
+        $title = Get-DrvProp $p 'Title'
+        $type = Get-DrvProp $p 'Type'
+        $cat = Get-DrvProp $p 'Category'
+        $date = Get-DrvProp $p 'ReleaseDate'
+        try { if ($date) { $date = ([datetime]$p.ReleaseDate).ToString('yyyy.MM.dd.') } } catch {}
+        New-DrvItem 'Lenovo' $title (Get-DrvKind "$type $cat $title") $cat '' (Get-DrvProp $p 'Version') $date 0 $true $p
+    }
+}
+function Install-LenovoUpdate($d) {
+    $p = $d.Ref
+    $null = $p | Save-LSUpdate -ErrorAction Stop
+    $r = @($p | Install-LSUpdate -ErrorAction Stop) | Select-Object -First 1
+    if ($r -and $r.PSObject.Properties['Success'] -and -not $r.Success) {
+        Write-Out "  Sikertelen (kód: $(Get-DrvProp $r 'ExitCode'))" 'Red'
+        return 'Failed'
+    }
+    if ((Get-DrvProp $r 'PendingAction') -match 'REBOOT|SHUTDOWN') { return 'Reboot' }
+    return 'OK'
+}
+
+# ---- HP (HP Image Assistant) ----
+function Initialize-Hpia {
+    $root = Join-Path $env:ProgramData 'HPCTech\HPIA'
+    $exe = Join-Path $root 'HPImageAssistant.exe'
+    if (Test-Path -LiteralPath $exe) { return $exe }
+    Write-Out '  HP Image Assistant letöltése...' 'Gray'
+    $base = 'https://ftp.hp.com/pub/caps-softpaq/cmit/'
+    $page = (Invoke-WebRequest -Uri ($base + 'HPIA.html') -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop).Content
+    $m = [regex]::Match($page, 'href="([^"]*hp-hpia-[\d.]+\.exe)"', 'IgnoreCase')
+    if (-not $m.Success) { throw 'a HP Image Assistant letöltési linkje nem található' }
+    $url = $m.Groups[1].Value
+    if ($url -notmatch '^https?://') { $url = $base + $url.TrimStart('/') }
+    $setup = Invoke-DrvDownload $url
+    New-Item -ItemType Directory -Path $root -Force | Out-Null
+    $code = Invoke-DrvProcess $setup @('/s', '/e', '/f', "`"$root`"") 10
+    Remove-Item -LiteralPath $setup -Force -ErrorAction SilentlyContinue
+    if (-not (Test-Path -LiteralPath $exe)) { throw "a HP Image Assistant kicsomagolása nem sikerült (kód: $code)" }
+    Add-DrvNote 'A kereséshez letöltésre került a HP Image Assistant (ProgramData\HPCTech\HPIA).'
+    return $exe
+}
+function Get-HpUpdates {
+    $exe = Initialize-Hpia
+    $rep = Join-Path $env:TEMP ('hpctech-hpia-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $rep -Force | Out-Null
+    Write-Out '  HP Image Assistant elemzés (több percig is tarthat)...' 'Gray'
+    $code = Invoke-DrvProcess $exe @('/Operation:Analyze', '/Category:All', '/Selection:All', '/Action:List', '/Silent', "/ReportFolder:`"$rep`"") 30
+    $xmlFile = Get-ChildItem -LiteralPath $rep -Filter '*.xml' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $xmlFile) { Add-DrvNote "HP Image Assistant: nincs riport (kód: $code)."; return }
+    [xml]$x = Get-Content -LiteralPath $xmlFile.FullName -Raw
+    $kinds = @{ BIOS = 'bios'; Drivers = 'driver'; Firmware = 'firmware'; Software = 'app' }
+    foreach ($sec in @('BIOS', 'Firmware', 'Drivers', 'Software')) {
+        $node = $x.HPIA.Recommendations.$sec
+        if (-not $node) { continue }
+        foreach ($r in @($node.Recommendation)) {
+            if (-not $r) { continue }
+            $id = "$($r.Solution.Softpaq.Id)".Trim()
+            $name = "$($r.Solution.Softpaq.Name)".Trim(); if (-not $name) { $name = Get-DrvProp $r 'TargetComponent' }
+            New-DrvItem 'HP' $name $kinds[$sec] (Get-DrvProp $r 'TargetComponent') (Get-DrvProp $r 'TargetVersion') (Get-DrvProp $r 'ReferenceVersion') `
+                '' 0 ([bool]($id -match '^sp\d+$')) @{ Id = $id }
+        }
+    }
+}
+function Install-HpSoftpaq($d) {
+    $n = [int](("$($d.Ref.Id)") -replace '\D', '')
+    $lo = [int]([math]::Floor(($n - 1) / 500) * 500 + 1)
+    $exe = Invoke-DrvDownload ("https://ftp.hp.com/pub/softpaq/sp{0}-{1}/sp{2}.exe" -f $lo, ($lo + 499), $n)
+    $code = Invoke-DrvProcess $exe @('/s')
+    Remove-Item -LiteralPath $exe -Force -ErrorAction SilentlyContinue
+    if ($code -eq 0) { return 'OK' }
+    if ($code -eq 3010 -or $code -eq 1641) { return 'Reboot' }
+    Write-Out "  A SoftPaq hibakóddal tért vissza: $code" 'Red'
+    return 'Failed'
+}
+
+# ---- jobs ----
+function Test-OnBattery {
+    try { $b = Get-CimInstance Win32_Battery -ErrorAction Stop | Select-Object -First 1; if ($b -and $b.BatteryStatus -eq 1) { return $true } } catch {}
+    return $false
+}
+function Suspend-BitLockerOnce {
+    if ($script:BlSuspended) { return }
+    $script:BlSuspended = $true
+    try {
+        $vol = Get-CimInstance -Namespace 'root\cimv2\Security\MicrosoftVolumeEncryption' -ClassName Win32_EncryptableVolume -Filter "DriveLetter='$($env:SystemDrive)'" -ErrorAction Stop
+        if ($vol -and $vol.ProtectionStatus -eq 1) {
+            $code = Invoke-DrvProcess "$env:SystemRoot\System32\manage-bde.exe" @('-protectors', '-disable', $env:SystemDrive, '-RebootCount', '1') 2
+            if ($code -eq 0) { Write-Out '  BitLocker felfüggesztve a következő újraindításig (BIOS-frissítés miatt).' 'Yellow' }
+            else { Write-Out "  [!] BitLocker felfüggesztése nem sikerült (kód: $code)." 'Yellow' }
+        }
+    } catch {}
+}
+
+function Job-DriverScan {
+    $script:DriverCache = New-Object System.Collections.ArrayList
+    $script:DrvNotes = New-Object System.Collections.ArrayList
+    $items = New-Object System.Collections.ArrayList
+    $mf = "$($sync.Manufacturer)"
+    Write-Out 'Illesztőprogram-frissítések keresése (csak lekérdezés)...' 'Cyan'
+
+    Send-UI @{ T = 'progress'; Done = 0; Total = 2; Name = 'Windows Update' }
+    Write-Out ' Windows Update (1-3 percig is tarthat)...' 'Gray'
+    try { foreach ($i in @(Get-WuDriverUpdates)) { if ($i) { [void]$items.Add($i) } } }
+    catch { Add-DrvNote "Windows Update: a keresés nem sikerült ($($_.Exception.Message))." }
+    if ($sync.Cancel) { Write-Out 'Keresés megszakítva.' 'Yellow'; return }
+
+    Send-UI @{ T = 'progress'; Done = 1; Total = 2; Name = "Gyártói frissítések ($mf)" }
+    $vendor = $null
+    if ($mf -match 'Dell') { $vendor = 'Dell' } elseif ($mf -match 'Lenovo') { $vendor = 'Lenovo' } elseif ($mf -match 'HP|Hewlett') { $vendor = 'HP' }
+    if ($vendor) {
+        Write-Out " $vendor gyártói frissítések..." 'Gray'
+        try {
+            $found = switch ($vendor) { 'Dell' { @(Get-DellUpdates) } 'Lenovo' { @(Get-LenovoUpdates) } 'HP' { @(Get-HpUpdates) } }
+            foreach ($i in @($found)) { if ($i -is [hashtable]) { [void]$items.Add($i) } }
+        } catch { Add-DrvNote "$($vendor): a gyártói keresés nem sikerült ($($_.Exception.Message))." }
+    } else {
+        Add-DrvNote "A gyártóhoz ($mf) nincs parancssoros frissítő, ezért csak a Windows Update-es lista érhető el."
+    }
+    Write-Out "Keresés kész: $($items.Count) elérhető frissítés." 'Green'
+    Send-UI @{ T = 'drivers'; Items = @($items); Notes = @($script:DrvNotes) }
+}
+
+function Job-DriverInstall {
+    $sel = @(foreach ($k in @($sync.JobIds)) { $script:DriverCache | Where-Object { $_.Key -eq "$k" } | Select-Object -First 1 })
+    $sel = @($sel | Where-Object { $_ })
+    # BIOS / firmware last
+    $sel = @(@($sel | Where-Object { @('bios', 'firmware') -notcontains $_.Kind }) + @($sel | Where-Object { @('bios', 'firmware') -contains $_.Kind }))
+    $n = $sel.Count; $i = 0
+    $results = New-Object System.Collections.ArrayList
+    $script:BlSuspended = $false
+    foreach ($d in $sel) { Send-UI @{ T = 'driver'; Key = $d.Key; Status = 'Queued' } }
+    foreach ($d in $sel) {
+        if ($sync.Cancel) { Send-UI @{ T = 'driver'; Key = $d.Key; Status = 'Cancelled' }; continue }
+        Send-UI @{ T = 'progress'; Done = $i; Total = $n; Name = $d.Name }
+        Send-UI @{ T = 'driver'; Key = $d.Key; Status = 'Running' }
+        Write-Out ''
+        Write-Out " [$($d.Source)] $($d.Name)" 'White'
+        $st = 'Failed'
+        try {
+            if (-not $d.Installable) { $st = 'Skipped' }
+            elseif (@('bios', 'firmware') -contains $d.Kind -and (Test-OnBattery)) {
+                Write-Out '  [!] A gép akkumulátorról megy: BIOS/firmware csak töltőre dugva frissíthető.' 'Yellow'
+                $st = 'Skipped'
+            } else {
+                if ($d.Kind -eq 'bios') { Suspend-BitLockerOnce }
+                $st = switch ($d.Source) {
+                    'Windows Update' { Install-WuDriver $d }
+                    'Dell'           { Install-DellUpdate $d }
+                    'Lenovo'         { Install-LenovoUpdate $d }
+                    'HP'             { Install-HpSoftpaq $d }
+                    default          { 'Skipped' }
+                }
+                $st = "$(@($st)[-1])"
+            }
+        } catch { Write-Out "  [!!] $($_.Exception.Message)" 'Red'; $st = 'Failed' }
+        $i++
+        $color = 'Green'; if ($st -eq 'Failed') { $color = 'Red' } elseif ($st -ne 'OK' -and $st -ne 'Already') { $color = 'Yellow' }
+        Write-Out "  -> $st" $color
+        Send-UI @{ T = 'driver'; Key = $d.Key; Status = $st }
+        [void]$results.Add(@{ Name = $d.Name; Status = $st; Via = $d.Source })
+    }
+    Send-UI @{ T = 'done'; Results = @($results) }
+}
+
 # Used by the CI self-test: everything except winget.
 function Job-SelfTest {
     $catalog = Get-AgentCatalog
     $sync.Flat = $catalog.Flat
     $missing = @('Install-App', 'Uninstall-App', 'Update-All', 'Get-Tweaks', 'Invoke-Tweak', 'Initialize-Winget', 'Get-InstalledIds',
-                 'Invoke-SilentArpUninstall', 'Test-OemMatch', 'New-RestorePoint', 'Get-HealthReport') | Where-Object { -not (Get-Command $_ -ErrorAction SilentlyContinue) }
+                 'Invoke-SilentArpUninstall', 'Test-OemMatch', 'New-RestorePoint', 'Get-HealthReport',
+                 'Job-DriverScan', 'Job-DriverInstall', 'Get-WuDriverUpdates', 'Get-DellUpdates', 'Get-LenovoUpdates', 'Get-HpUpdates') | Where-Object { -not (Get-Command $_ -ErrorAction SilentlyContinue) }
     $health = 0
     try { $script:HPending = @(); $hr = Get-HealthReport -Quick; if ($hr) { $health = @($hr.Items).Count } } catch { Write-Out "health: $($_.Exception.Message)" 'Red' }
     Send-UI @{ T = 'selftest'; Apps = $catalog.Flat.Count; Tweaks = @(Get-Tweaks).Count; Health = $health; Missing = @($missing) }

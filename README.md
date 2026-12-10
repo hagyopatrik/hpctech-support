@@ -24,6 +24,21 @@ The technician installs, uninstalls and updates programs and applies system sett
 2. Enter the ID and password, tick the items, and press Telepítés / Eltávolítás / Frissítés / Rendszerbeállítások. The log streams back live.
 3. **Gépállapot** tab → **Felmérés indítása**: a read-only health check (about a minute). **Riport nyomtatása / PDF** prints an HPC Tech branded report for the customer, with the customer's name, your own notes and the automatic recommendations.
 
+4. **Illesztőprogramok** tab → **Keresés**: lists driver / BIOS / firmware updates; tick what you want and press **Kiválasztottak telepítése**.
+
+## Driver updates (Illesztőprogramok)
+
+The scan changes no drivers; only the ticked items are installed.
+
+| Source | Machines | List | Install (per item) |
+|---|---|---|---|
+| Windows Update | any | COM API, `Type='Driver'` (Windows Update, not WSUS) | COM download + install |
+| Dell | Dell | Dell Command Update `/scan -report` (DCU is installed from `apps.json` if missing) | the update's DUP from downloads.dell.com, `/s` |
+| Lenovo | Lenovo | `Get-LSUpdate` ([LSUClient](https://github.com/jantari/LSUClient), installed from PSGallery if missing) | `Save-LSUpdate` + `Install-LSUpdate` |
+| HP | HP | HP Image Assistant `/Operation:Analyze /Action:List` (downloaded to `ProgramData\HPCTech\HPIA` if missing) | the SoftPaq from ftp.hp.com, `/s` |
+
+Safety: BIOS / firmware items install last, are skipped when a laptop runs on battery, and BitLocker is suspended for one reboot before a BIOS update. The console asks for confirmation and warns when BIOS / firmware is selected. Other manufacturers (Asus, Acer, MSI…) get the Windows Update list only.
+
 ## Health report (Gépállapot)
 
 Read-only: it changes nothing on the PC. Each item is rated *rendben / figyelmeztetés / súlyos*, with a recommendation where action is needed.
@@ -54,7 +69,7 @@ To rebuild the exe after changing the installer: **Actions → build → Run wor
 
 | Risk | Protection |
 |---|---|
-| Arbitrary code on the customer's PC | **None exists.** Only these run: install / uninstall / update programs from `apps.json`, the built-in settings, refresh, cancel. Both the relay and the customer program check this. |
+| Arbitrary code on the customer's PC | **None exists.** Only these run: install / uninstall / update programs from `apps.json`, the built-in settings, the health check, driver updates found by the scan (by key), refresh, cancel. Both the relay and the customer program check this. |
 | A stranger connects | Technicians sign in through LDAP, and only `LDAP_GROUP` members get in. The session cookie is HttpOnly, Secure, SameSite=Strict and HMAC-signed. WebSocket connections also have an Origin check. |
 | Guessing | Login lockout: 10 failures / 15 minutes per IP and per user. Connect attempts are rate-limited. After 5 wrong passwords the customer program generates a new password. |
 | Hidden use | The customer window is always visible and shows every step. Closing it = end of session. One technician per customer. |
@@ -87,7 +102,7 @@ docker compose up -d --build
   - everything else the agent sends is forwarded to the paired technician
 - `/tech` (session cookie):
   - `connect {id, password}` → `connected` / `connect-fail {reason}`
-  - commands: `install|uninstall|tweaks {ids}`, `update`, `refresh`, `health`, `cancel`, `disconnect`
+  - commands: `install|uninstall|tweaks|driverinstall {ids}`, `update`, `refresh`, `health`, `drivers`, `cancel`, `disconnect`
 
 ## Code signing policy
 

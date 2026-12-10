@@ -31,7 +31,7 @@ function agent(password, resumeId, resume) {
       a.j({ t: 'join-result', ok: good });
       if (good) a.j({ T: 'info', Pc: 'TEST-PC', Catalog: [{ Num: 1, Name: 'Chrome', Id: 'Google.Chrome' }] });
     }
-    if (['install', 'uninstall', 'tweaks', 'update', 'refresh', 'cancel', 'health', 'tech-left', 'evil', 'tech-join2'].includes(m.t)) a.cmds.push(m);
+    if (['install', 'uninstall', 'tweaks', 'update', 'refresh', 'cancel', 'health', 'drivers', 'driverinstall', 'tech-left', 'evil', 'tech-join2'].includes(m.t)) a.cmds.push(m);
   });
   return a;
 }
@@ -81,6 +81,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   ok(a.cmds.length === 2 && a.cmds[1].t === 'health' && Object.keys(a.cmds[1]).length === 1, 'health report request forwarded without extra fields');
   a.j({ T: 'health', Report: { Items: [{ Section: 'Rendszer', Name: 'Windows', Value: 'Windows 11', Level: 'ok' }] } });
   m = await t.next(); ok(m && m.T === 'health' && m.Report.Items[0].Level === 'ok', 'health report forwarded to tech');
+  t.j({ t: 'drivers' });
+  t.j({ t: 'driverinstall', ids: ['wu:0', 'dell:1', 7], cmd: 'x' });
+  await sleep(300);
+  ok(a.cmds.length === 4 && a.cmds[2].t === 'drivers' && a.cmds[3].t === 'driverinstall', 'driver scan + install forwarded');
+  ok(a.cmds[3] && a.cmds[3].ids.length === 2 && !('cmd' in a.cmds[3]), 'driverinstall sanitised');
 
   console.log('second tech');
   const t2 = client('/tech', { Origin: BASE, Cookie: COOKIE }); await t2.ready; await t2.next();
