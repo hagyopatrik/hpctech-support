@@ -26,6 +26,8 @@ The technician installs, uninstalls and updates programs and applies system sett
 
 4. **Illesztőprogramok** tab → **Keresés**: lists driver / BIOS / firmware updates; tick what you want and press **Kiválasztottak telepítése**.
 
+**Demo mode:** after signing in, connect to ID `000 000 000` with any password. The console then runs a simulated customer (sample apps, health report and driver list) entirely in the browser: nothing is sent to the relay and nothing runs on any PC. Good for trying the UI or showing it to colleagues.
+
 ## Driver updates (Illesztőprogramok)
 
 The scan changes no drivers; only the ticked items are installed.
