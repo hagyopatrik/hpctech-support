@@ -1,4 +1,4 @@
-# HPC Tech Távsegítség - runs inside the agent's in-process PowerShell runspace.
+﻿# HPC Tech Távsegítség - runs inside the agent's in-process PowerShell runspace.
 # $sync is a synchronized Hashtable shared with the C# side:
 #   Queue (ConcurrentQueue) - every message for the window / technician
 #   Engine                  - engine.ps1 text (generated from hpctech-installer)
