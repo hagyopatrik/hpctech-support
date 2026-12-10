@@ -31,7 +31,7 @@ function agent(password, resumeId, resume) {
       a.j({ t: 'join-result', ok: good });
       if (good) a.j({ T: 'info', Pc: 'TEST-PC', Catalog: [{ Num: 1, Name: 'Chrome', Id: 'Google.Chrome' }] });
     }
-    if (['install', 'uninstall', 'tweaks', 'update', 'refresh', 'cancel', 'tech-left', 'evil', 'tech-join2'].includes(m.t)) a.cmds.push(m);
+    if (['install', 'uninstall', 'tweaks', 'update', 'refresh', 'cancel', 'health', 'tech-left', 'evil', 'tech-join2'].includes(m.t)) a.cmds.push(m);
   });
   return a;
 }
@@ -76,6 +76,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await sleep(300);
   ok(a.cmds.length === 1 && a.cmds[0].t === 'install', 'only whitelisted command forwarded');
   ok(a.cmds[0] && !('extra' in a.cmds[0]) && a.cmds[0].ids.length === 2 && a.cmds[0].ids[1].length === 120, 'command sanitised (no extra fields, strings only, length cap)');
+  t.j({ t: 'health', script: 'Get-Process' });
+  await sleep(300);
+  ok(a.cmds.length === 2 && a.cmds[1].t === 'health' && Object.keys(a.cmds[1]).length === 1, 'health report request forwarded without extra fields');
+  a.j({ T: 'health', Report: { Items: [{ Section: 'Rendszer', Name: 'Windows', Value: 'Windows 11', Level: 'ok' }] } });
+  m = await t.next(); ok(m && m.T === 'health' && m.Report.Items[0].Level === 'ok', 'health report forwarded to tech');
 
   console.log('second tech');
   const t2 = client('/tech', { Origin: BASE, Cookie: COOKIE }); await t2.ready; await t2.next();

@@ -86,6 +86,53 @@
   .bar { height: 4px; background: var(--line); border-radius: 2px; margin-top: 7px; overflow: hidden; }
   .bar i { display: block; height: 100%; width: 0; background: var(--mint); transition: width .3s; }
 
+  /* health */
+  .hsum { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+  .hsum .k { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; min-width: 140px; }
+  .hsum .k b { display: block; font-size: 24px; font-weight: 600; }
+  .hsum .k span { font-size: 12px; color: var(--muted); }
+  .k.bad b { color: var(--danger); } .k.warn b { color: var(--amber); } .k.ok b { color: var(--mint); }
+  .hmachine { color: var(--muted); font-size: 13px; margin-top: 12px; }
+  .hrow { display: grid; grid-template-columns: 14px 260px 1fr; gap: 10px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 6px; align-items: start; }
+  .hrow .d { width: 10px; height: 10px; border-radius: 50%; margin-top: 5px; background: var(--muted); }
+  .hrow.ok .d { background: var(--mint); } .hrow.warn .d { background: var(--amber); } .hrow.bad .d { background: var(--danger); }
+  .hrow.bad { border-color: #5A3434; } .hrow.warn { border-color: #5A4A2B; }
+  .hrow .n { font-weight: 600; } .hrow .a { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .hnote label { margin-top: 22px; }
+  .hnote textarea, .hnote input { width: 100%; padding: 10px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; outline: none; color: var(--text); font: inherit; }
+  .hnote textarea { min-height: 90px; resize: vertical; }
+  .hempty { color: var(--muted); margin-top: 40px; text-align: center; }
+  #printReport { display: none; }
+
+  @media print {
+    @page { size: A4; margin: 14mm; }
+    body { background: #fff !important; color: #1A2427; font-size: 11pt; }
+    body > *:not(#printReport) { display: none !important; }
+    #printReport { display: block; }
+    .pr-head { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #0E7C5A; padding-bottom: 10px; }
+    .pr-head svg { height: 30px; width: auto; }
+    .pr-head svg rect { fill: #0F1B1E; }
+    .pr-head svg [stroke="#0F1B1E"] { stroke: #fff; }
+    .pr-head svg [stroke="#fff"] { stroke: #0F1B1E; }
+    .pr-head svg [stroke="#5FD4A3"] { stroke: #0E7C5A; }
+    .pr-head .r { text-align: right; font-size: 9.5pt; color: #55666A; }
+    .pr-head .r b { display: block; font-size: 15pt; color: #1A2427; }
+    .pr h3 { font-size: 11pt; color: #0E7C5A; text-transform: uppercase; letter-spacing: .05em; margin: 16px 0 6px; break-after: avoid; }
+    .pr table { width: 100%; border-collapse: collapse; font-size: 10pt; }
+    .pr td { padding: 5px 6px; border-bottom: 1px solid #E1E7E8; vertical-align: top; }
+    .pr tr { break-inside: avoid; }
+    .pr td.l { width: 34%; color: #55666A; }
+    .pr .lv { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; background: #A9B6B9; vertical-align: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .pr .lv.ok { background: #2FA87A; } .pr .lv.warn { background: #D99A2B; } .pr .lv.bad { background: #D04B4B; }
+    .pr .adv { color: #55666A; font-size: 9pt; }
+    .pr .sum { display: flex; gap: 10px; margin-top: 14px; }
+    .pr .sum div { flex: 1; border: 1px solid #E1E7E8; border-radius: 8px; padding: 8px 10px; font-size: 9pt; color: #55666A; }
+    .pr .sum b { display: block; font-size: 16pt; color: #1A2427; }
+    .pr ol { margin: 4px 0 0 18px; padding: 0; } .pr ol li { margin-bottom: 4px; }
+    .pr .note { white-space: pre-wrap; border-left: 3px solid #0E7C5A; padding: 6px 10px; background: #F3F7F6; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .pr .foot { margin-top: 22px; padding-top: 8px; border-top: 1px solid #E1E7E8; font-size: 8.5pt; color: #7A8A8E; display: flex; justify-content: space-between; }
+  }
+
   .banner { margin: 16px 24px 0; padding: 10px 14px; border-radius: 8px; border: 1px solid #5A4A2B; background: #2A251A; color: var(--amber); }
 </style>
 </head>
@@ -145,6 +192,7 @@
   <nav>
     <button data-page="apps" class="on">Alkalmazások</button>
     <button data-page="tweaks">Rendszerbeállítások</button>
+    <button data-page="health">Gépállapot</button>
     <button data-page="log">Napló</button>
     <div class="grow"></div>
     <div class="who">Ügyfél<b id="whoId"></b></div>
@@ -166,8 +214,15 @@
       <button class="btn" id="recBtn">Ajánlottak</button>
       <button class="btn" id="tnoneBtn">Egyik sem</button>
     </div>
+    <div class="toolbar hidden" id="healthBar">
+      <span style="color:var(--muted)">Csak lekérdezés – a felmérés semmit nem változtat az ügyfél gépén.</span>
+      <div class="spacer"></div>
+      <button class="btn" id="printBtn" disabled>Riport nyomtatása / PDF</button>
+      <button class="btn primary" id="healthBtn">Felmérés indítása</button>
+    </div>
     <div class="page" id="appsPage"></div>
     <div class="page hidden" id="tweaksPage"></div>
+    <div class="page hidden" id="healthPage"><div class="hempty" id="healthEmpty">Még nincs felmérés. Indítsd el a „Felmérés indítása” gombbal (kb. 1 perc).</div><div id="healthBody"></div></div>
     <div class="page hidden" id="logPage"><div id="log"></div></div>
     <footer>
       <div class="status"><div class="txt" id="statusTxt">Kapcsolódás…</div><div class="bar"><i id="bar"></i></div></div>
@@ -179,6 +234,8 @@
     </footer>
   </main>
 </section>
+
+<div id="printReport" class="pr"></div>
 
 <script>
 'use strict';
@@ -259,6 +316,8 @@ function startSession(id, pc) {
   $('pcSub').textContent = '';
   $('log').textContent = '';
   $('appsPage').textContent = ''; $('tweaksPage').textContent = '';
+  $('healthBody').textContent = ''; $('healthEmpty').classList.remove('hidden'); $('printBtn').disabled = true;
+  $('hCustomer') && ($('hCustomer').value = ''); $('hNote') && ($('hNote').value = '');
   $('banner').classList.add('hidden');
   setStatus('Adatok lekérése az ügyfél gépéről…', 0);
   setPage('apps');
@@ -314,6 +373,14 @@ function agentMsg(m) {
     case 'busy': setBusy(!!m.Busy, m.Mode); return;
     case 'finished': setBusy(false); return;
     case 'error': addLog('[!!] ' + m.Text, 'Red'); setStatus(m.Text, 0); return;
+    case 'health':
+      S.health = m.Report || null;
+      renderHealth();
+      if (S.health) {
+        const it = arr(S.health.Items);
+        setStatus(`Felmérés kész: ${it.filter((x) => x.Level === 'bad').length} súlyos, ${it.filter((x) => x.Level === 'warn').length} figyelmeztetés.`, 1);
+      }
+      return;
   }
 }
 
@@ -468,6 +535,8 @@ function updateButtons() {
   $('updateBtn').disabled = !idle;
   $('applyBtn').disabled = !idle || S.tsel.size === 0;
   $('refreshBtn').disabled = !idle;
+  $('healthBtn').disabled = !idle;
+  $('printBtn').disabled = !S.health;
   $('installBtn').textContent = S.sel.length ? `Telepítés (${S.sel.length})` : 'Telepítés';
   $('applyBtn').textContent = S.tsel.size ? `Beállítások alkalmazása (${S.tsel.size})` : 'Beállítások alkalmazása';
 }
@@ -478,12 +547,14 @@ function setPage(p) {
   $('appsPage').classList.toggle('hidden', p !== 'apps');
   $('tweaksPage').classList.toggle('hidden', p !== 'tweaks');
   $('logPage').classList.toggle('hidden', p !== 'log');
+  $('healthPage').classList.toggle('hidden', p !== 'health');
   $('appsBar').classList.toggle('hidden', p !== 'apps');
   $('tweaksBar').classList.toggle('hidden', p !== 'tweaks');
-  const tw = p === 'tweaks';
-  $('installBtn').classList.toggle('hidden', tw);
-  $('uninstallBtn').classList.toggle('hidden', tw);
-  $('updateBtn').classList.toggle('hidden', tw);
+  $('healthBar').classList.toggle('hidden', p !== 'health');
+  const tw = p === 'tweaks', hp = p === 'health';
+  $('installBtn').classList.toggle('hidden', tw || hp);
+  $('uninstallBtn').classList.toggle('hidden', tw || hp);
+  $('updateBtn').classList.toggle('hidden', tw || hp);
   $('applyBtn').classList.toggle('hidden', !tw);
   if (p === 'log') $('logPage').scrollTop = $('logPage').scrollHeight;
 }
@@ -495,6 +566,129 @@ function runApps(mode) {
   send({ t: mode, ids: items.map((x) => x.Id) });
   setBusy(true, mode);
   setStatus('Parancs elküldve…', 0);
+}
+
+// ---------------- health report ----------------
+const LEVEL_ORDER = { bad: 0, warn: 1, info: 2, ok: 3 };
+function healthSections(items) {
+  const secs = [];
+  for (const it of items) {
+    let s = secs.find((x) => x.name === it.Section);
+    if (!s) { s = { name: it.Section, items: [] }; secs.push(s); }
+    s.items.push(it);
+  }
+  return secs;
+}
+function machineLine(mc) {
+  return [[mc.Manufacturer, mc.Model].filter(Boolean).join(' '), mc.Type, mc.Serial ? 'S/N ' + mc.Serial : '', mc.Cpu, mc.Ram ? mc.Ram + ' RAM' : '']
+    .filter(Boolean).join(' · ');
+}
+
+function renderHealth() {
+  const body = $('healthBody'); body.textContent = '';
+  const h = S.health;
+  $('healthEmpty').classList.toggle('hidden', !!h);
+  if (!h) return;
+  const items = arr(h.Items), mc = h.Machine || {};
+  const cnt = (l) => items.filter((x) => x.Level === l).length;
+
+  const sum = el('div', 'hsum');
+  for (const [l, label] of [['bad', 'súlyos probléma'], ['warn', 'figyelmeztetés'], ['ok', 'rendben']]) {
+    const k = el('div', 'k ' + l); k.append(el('b', '', String(cnt(l))), el('span', '', label)); sum.appendChild(k);
+  }
+  body.appendChild(sum);
+  body.appendChild(el('div', 'hmachine', `${mc.Pc || ''} · ${machineLine(mc)} · felmérve: ${h.Generated || ''}`));
+
+  for (const sec of healthSections(items)) {
+    body.appendChild(el('h2', '', sec.name));
+    for (const it of sec.items) {
+      const row = el('div', 'hrow ' + (LEVEL_ORDER[it.Level] != null ? it.Level : 'info'));
+      const right = el('div'); right.appendChild(el('div', '', it.Value || ''));
+      if (it.Advice) right.appendChild(el('div', 'a', it.Advice));
+      row.append(el('div', 'd'), el('div', 'n', it.Name), right);
+      body.appendChild(row);
+    }
+  }
+  const pend = arr(h.Pending);
+  if (pend.length) {
+    body.appendChild(el('h2', '', 'Függő frissítések'));
+    const box = el('div', 'hrow info'); const list = el('div');
+    for (const t of pend) list.appendChild(el('div', 'a', t));
+    box.append(el('div', 'd'), el('div', 'n', `${pend.length} tétel`), list);
+    body.appendChild(box);
+  }
+
+  const note = el('div', 'hnote');
+  const l1 = el('label', '', 'Ügyfél neve (a riporton megjelenik)'); l1.htmlFor = 'hCustomer';
+  const in1 = el('input'); in1.type = 'text'; in1.id = 'hCustomer'; in1.placeholder = 'pl. Kiss Péter / Példa Kft.';
+  const l2 = el('label', '', 'Technikusi megjegyzés, javaslat (a riporton megjelenik)'); l2.htmlFor = 'hNote';
+  const ta = el('textarea'); ta.id = 'hNote'; ta.placeholder = 'pl. SSD-csere és RAM-bővítés javasolt, árajánlatot küldök.';
+  note.append(l1, in1, l2, ta);
+  body.appendChild(note);
+  updateButtons();
+}
+
+function buildPrint() {
+  const h = S.health, root = $('printReport'); root.textContent = '';
+  const items = arr(h.Items), mc = h.Machine || {};
+  const head = el('div', 'pr-head');
+  head.appendChild(document.querySelector('header svg.logo').cloneNode(true));
+  const r = el('div', 'r'); r.appendChild(el('b', '', 'Gépállapot-riport'));
+  r.appendChild(document.createTextNode(h.Generated || ''));
+  head.appendChild(r); root.appendChild(head);
+
+  const cust = ($('hCustomer') && $('hCustomer').value.trim()) || '';
+  root.appendChild(el('h3', '', 'A gép adatai'));
+  const mt = el('table');
+  const mrow = (k, v) => { if (!v) return; const tr = el('tr'); tr.append(el('td', 'l', k), el('td', '', v)); mt.appendChild(tr); };
+  mrow('Ügyfél', cust); mrow('Számítógép neve', mc.Pc); mrow('Gyártó, modell', [mc.Manufacturer, mc.Model].filter(Boolean).join(' '));
+  mrow('Típus', mc.Type); mrow('Sorozatszám', mc.Serial); mrow('Operációs rendszer', mc.Os);
+  mrow('Processzor', mc.Cpu); mrow('Memória', mc.Ram); mrow('BIOS', mc.Bios);
+  root.appendChild(mt);
+
+  const sum = el('div', 'sum');
+  for (const [l, label] of [['bad', 'súlyos probléma'], ['warn', 'figyelmeztetés'], ['ok', 'rendben']]) {
+    const d = el('div'); d.append(el('b', '', String(items.filter((x) => x.Level === l).length)), document.createTextNode(label)); sum.appendChild(d);
+  }
+  root.appendChild(sum);
+
+  const todo = items.filter((x) => (x.Level === 'bad' || x.Level === 'warn') && x.Advice)
+    .sort((a, b) => LEVEL_ORDER[a.Level] - LEVEL_ORDER[b.Level]);
+  const note = ($('hNote') && $('hNote').value.trim()) || '';
+  if (todo.length || note) {
+    root.appendChild(el('h3', '', 'Javaslatok'));
+    if (note) root.appendChild(el('div', 'note', note));
+    if (todo.length) {
+      const ol = el('ol');
+      for (const x of todo) { const li = el('li'); li.append(el('span', 'lv ' + x.Level), el('b', '', x.Name + ': '), document.createTextNode(x.Advice)); ol.appendChild(li); }
+      root.appendChild(ol);
+    }
+  }
+
+  for (const sec of healthSections(items)) {
+    root.appendChild(el('h3', '', sec.name));
+    const t = el('table');
+    for (const it of sec.items) {
+      const tr = el('tr'); const l = el('td', 'l'); l.append(el('span', 'lv ' + it.Level), document.createTextNode(it.Name));
+      const v = el('td'); v.appendChild(document.createTextNode(it.Value || ''));
+      if (it.Advice) { v.appendChild(el('br')); v.appendChild(el('span', 'adv', it.Advice)); }
+      tr.append(l, v); t.appendChild(tr);
+    }
+    root.appendChild(t);
+  }
+  const foot = el('div', 'foot');
+  foot.append(el('span', '', 'HPC Tech · hpctech.hu'), el('span', '', 'A felmérés csak lekérdezés volt, a gépen semmi nem változott.'));
+  root.appendChild(foot);
+}
+
+function printHealth() {
+  if (!S || !S.health) return;
+  buildPrint();
+  const old = document.title;
+  const day = new Date().toISOString().slice(0, 10);
+  document.title = `HPC-Tech_Gepallapot_${(S.health.Machine && S.health.Machine.Pc) || 'PC'}_${day}`.replace(/[^\w.-]+/g, '_');
+  window.print();
+  document.title = old;
 }
 
 // ---------------- wiring ----------------
@@ -540,6 +734,8 @@ $('applyBtn').onclick = () => {
   const ids = S.tweaks.filter((t) => S.tsel.has(t.Id)).map((t) => t.Id);
   S.mode = 'tweaks'; send({ t: 'tweaks', ids }); setBusy(true, 'tweaks'); setStatus('Beállítások alkalmazása…', 0);
 };
+$('healthBtn').onclick = () => { S.mode = 'health'; send({ t: 'health' }); setBusy(true, 'health'); setStatus('Gépállapot felmérése… (kb. 1 perc)', 0); };
+$('printBtn').onclick = printHealth;
 $('cancelBtn').onclick = () => { send({ t: 'cancel' }); $('cancelBtn').disabled = true; setStatus('Megszakítás az aktuális lépés után…', 0); };
 window.addEventListener('beforeunload', (e) => { if (S && S.busy) { e.preventDefault(); e.returnValue = ''; } });
 

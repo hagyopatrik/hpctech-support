@@ -24,7 +24,7 @@ namespace HpcTech.Support
     /// </summary>
     sealed class SupportWindow
     {
-        static readonly HashSet<string> Commands = new HashSet<string> { "install", "uninstall", "tweaks", "update", "refresh", "cancel" };
+        static readonly HashSet<string> Commands = new HashSet<string> { "install", "uninstall", "tweaks", "update", "refresh", "cancel", "health" };
         const string PasswordChars = "abcdefghjkmnpqrstuvwxyz23456789";
 
         public readonly Window Window;
@@ -201,6 +201,10 @@ namespace HpcTech.Support
                 case "refresh":
                     engine.Start("Job-Refresh", "startup");
                     break;
+                case "health":
+                    Log("Munkatárs: gépállapot felmérése (csak lekérdezés)", "Cyan");
+                    engine.Start("Job-Health", "health");
+                    break;
             }
         }
 
@@ -249,6 +253,9 @@ namespace HpcTech.Support
                     break;
                 case "ready":
                     if (!engine.Busy) statusText.Text = "Kész. winget " + m["Version"];
+                    break;
+                case "health":
+                    statusText.Text = "Gépállapot-felmérés kész.";
                     break;
                 case "fatal":
                     statusText.Text = "A winget nem érhető el ezen a gépen.";
