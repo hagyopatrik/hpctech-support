@@ -22,6 +22,22 @@ The technician installs, uninstalls and updates programs and applies system sett
 
 1. Open https://support.hpctech.hu and sign in with your LDAP account (`LDAP_GROUP` members only).
 2. Enter the ID and password, tick the items, and press Telepítés / Eltávolítás / Frissítés / Rendszerbeállítások. The log streams back live.
+3. **Gépállapot** tab → **Felmérés indítása**: a read-only health check (about a minute). **Riport nyomtatása / PDF** prints an HPC Tech branded report for the customer, with the customer's name, your own notes and the automatic recommendations.
+
+## Health report (Gépállapot)
+
+Read-only: it changes nothing on the PC. Each item is rated *rendben / figyelmeztetés / súlyos*, with a recommendation where action is needed.
+
+| Section | Checks |
+|---|---|
+| Rendszer | Windows version (Windows 10 = end of support), install date, uptime, pending reboot, activation |
+| Hardver | CPU, RAM (size, modules, free slots), TPM / Secure Boot, Device Manager errors |
+| Tárolók | Physical disks: health, SSD wear, temperature, power-on hours, uncorrectable errors, SMART prediction, HDD as system disk; free space per volume |
+| Akkumulátor | Capacity vs. design capacity, cycle count (`powercfg /batteryreport`) |
+| Biztonság | Antivirus (Defender or third-party), firewall, BitLocker, UAC |
+| Frissítések | Last installed update, pending Windows / driver updates (last scan's cached result) |
+| Stabilitás (30 nap) | BSODs, unexpected shutdowns, disk errors, WHEA hardware errors, app crashes |
+| Teljesítmény | Startup programs, temporary files |
 
 ## Structure
 
@@ -71,7 +87,7 @@ docker compose up -d --build
   - everything else the agent sends is forwarded to the paired technician
 - `/tech` (session cookie):
   - `connect {id, password}` → `connected` / `connect-fail {reason}`
-  - commands: `install|uninstall|tweaks {ids}`, `update`, `refresh`, `cancel`, `disconnect`
+  - commands: `install|uninstall|tweaks {ids}`, `update`, `refresh`, `health`, `cancel`, `disconnect`
 
 ## Code signing policy
 
@@ -87,6 +103,7 @@ The program sends nothing anywhere, except to the HPC Tech relay server while it
 - the computer name, manufacturer, model and Windows version
 - the list of installed programs
 - the steps of the running installs (log)
+- when the technician runs a health check: hardware, disk, battery, security, update and stability data (see *Health report*), including the serial number
 
 It sends no personal files or screen contents. Closing the window ends the connection. The program also downloads the list of available programs (`apps.json`) from GitHub.
 
