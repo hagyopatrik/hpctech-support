@@ -238,7 +238,7 @@
 <section class="center hidden" id="connectView">
   <form class="card" id="connectForm" autocomplete="off">
     <h1>Csatlakozás ügyfélhez</h1>
-    <p>Kérd el az ügyféltől a HPC Tech távsegítség ablakában látható azonosítót és jelszót.</p>
+    <p>Kérd el az ügyféltől a HPC Tech távsegítség ablakában látható azonosítót és jelszót.<br><span style="font-size:12px">Kipróbáláshoz: <b>000 000 000</b>, bármilyen jelszóval (demó mód).</span></p>
     <label for="cid">Azonosító</label>
     <input type="text" id="cid" class="big" inputmode="numeric" placeholder="000 000 000" required>
     <label for="cpw">Jelszó</label>
@@ -337,7 +337,7 @@ function openSocket() {
   ws.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch { return; } handle(m); };
   ws.onclose = () => {
     ws = null;
-    if (S) endSession('A kapcsolat megszakadt a szerverrel.');
+    if (S && !DEMO) endSession('A kapcsolat megszakadt a szerverrel.');
     // session expired or server restarted -> back to login if the cookie is gone
     fetch('/api/me').then((r) => { if (!r.ok) show('loginView'); });
   };
@@ -350,7 +350,10 @@ async function api(path, body) {
   return { ok: r.ok, status: r.status, data };
 }
 
-function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+function send(obj) {
+  if (DEMO) { demoCommand(obj); return; }
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
+}
 
 function handle(m) {
   switch (m.t) {
@@ -401,6 +404,7 @@ function startSession(id, pc) {
 function endSession(text) {
   if (!S) return;
   S = null;
+  DEMO = null;
   show('connectView');
   $('connectErr').textContent = text || '';
   $('cpw').value = '';
@@ -654,6 +658,154 @@ function runApps(mode) {
   setStatus('Parancs elküldve…', 0);
 }
 
+
+// ---------------- demo mode ----------------
+// ID 000 000 000 (any password) opens a simulated customer inside this page.
+// Nothing is sent to the relay and no real PC is involved.
+const DEMO_ID = '000000000';
+let DEMO = null;
+const DEMO_CATALOG = [{"Num": 1, "Name": "Google Chrome", "Id": "Google.Chrome", "Choco": "googlechrome", "Category": "Böngészők", "Oem": ""}, {"Num": 2, "Name": "Mozilla Firefox", "Id": "Mozilla.Firefox", "Choco": "firefox", "Category": "Böngészők", "Oem": ""}, {"Num": 3, "Name": "Brave Browser", "Id": "Brave.Brave", "Choco": "brave", "Category": "Böngészők", "Oem": ""}, {"Num": 4, "Name": "7-Zip", "Id": "7zip.7zip", "Choco": "7zip", "Category": "Tömörítés", "Oem": ""}, {"Num": 5, "Name": "WinRAR", "Id": "RARLab.WinRAR", "Choco": "winrar", "Category": "Tömörítés", "Oem": ""}, {"Num": 6, "Name": "VLC Media Player", "Id": "VideoLAN.VLC", "Choco": "vlc", "Category": "Média", "Oem": ""}, {"Num": 7, "Name": "Spotify", "Id": "Spotify.Spotify", "Choco": "", "Category": "Média", "Oem": ""}, {"Num": 8, "Name": "Visual Studio Code", "Id": "Microsoft.VisualStudioCode", "Choco": "vscode", "Category": "Fejlesztés", "Oem": ""}, {"Num": 9, "Name": "Python 3", "Id": "Python.Python.3.13", "Choco": "python313", "Category": "Fejlesztés", "Oem": ""}, {"Num": 10, "Name": "Notepad++", "Id": "Notepad++.Notepad++", "Choco": "notepadplusplus", "Category": "Fejlesztés", "Oem": ""}, {"Num": 11, "Name": "Steam", "Id": "Valve.Steam", "Choco": "steam", "Category": "Játék és torrent", "Oem": ""}, {"Num": 12, "Name": "qBittorrent", "Id": "qBittorrent.qBittorrent", "Choco": "qbittorrent", "Category": "Játék és torrent", "Oem": ""}, {"Num": 13, "Name": "Discord", "Id": "Discord.Discord", "Choco": "discord", "Category": "Kommunikáció és távsegítség", "Oem": ""}, {"Num": 14, "Name": "Microsoft Teams", "Id": "Microsoft.Teams", "Choco": "microsoft-teams-new-bootstrapper", "Category": "Kommunikáció és távsegítség", "Oem": ""}, {"Num": 15, "Name": "TeamViewer", "Id": "TeamViewer.TeamViewer", "Choco": "teamviewer", "Category": "Kommunikáció és távsegítség", "Oem": ""}, {"Num": 16, "Name": "AnyDesk", "Id": "AnyDesk.AnyDesk", "Choco": "anydesk", "Category": "Kommunikáció és távsegítség", "Oem": ""}, {"Num": 17, "Name": "Microsoft 365 (Office)", "Id": "Microsoft.Office", "Choco": "office365business", "Category": "Iroda és dokumentumok", "Oem": ""}, {"Num": 18, "Name": "Adobe Acrobat Reader", "Id": "Adobe.Acrobat.Reader.64-bit", "Choco": "adobereader", "Category": "Iroda és dokumentumok", "Oem": ""}, {"Num": 19, "Name": "HP Support Assistant", "Id": "HP.SupportAssistant", "Choco": "hpsupportassistant", "Category": "Gyártói segédprogramok", "Oem": "HP"}, {"Num": 20, "Name": "Lenovo System Update", "Id": "Lenovo.SystemUpdate", "Choco": "lenovo-thinkvantage-system-update", "Category": "Gyártói segédprogramok", "Oem": "Lenovo"}, {"Num": 21, "Name": "Dell Command Update", "Id": "Dell.CommandUpdate", "Choco": "dellcommandupdate", "Category": "Gyártói segédprogramok", "Oem": "Dell"}, {"Num": 22, "Name": "AIDA64 Extreme", "Id": "FinalWire.AIDA64.Extreme", "Choco": "aida64-extreme", "Category": "Rendszer és diagnosztika", "Oem": ""}, {"Num": 23, "Name": "HWiNFO", "Id": "REALiX.HWiNFO", "Choco": "hwinfo", "Category": "Rendszer és diagnosztika", "Oem": ""}, {"Num": 24, "Name": "CrystalDiskMark", "Id": "CrystalDewWorld.CrystalDiskMark", "Choco": "crystaldiskmark", "Category": "Rendszer és diagnosztika", "Oem": ""}, {"Num": 25, "Name": "Driver Booster", "Id": "IObit.DriverBooster", "Choco": "driverbooster", "Category": "Rendszer és diagnosztika", "Oem": ""}];
+const DEMO_PACK = ["Google.Chrome", "Mozilla.Firefox", "Brave.Brave", "RARLab.WinRAR", "VideoLAN.VLC", "TeamViewer.TeamViewer", "AnyDesk.AnyDesk", "Microsoft.Office", "Adobe.Acrobat.Reader.64-bit", "IObit.DriverBooster"];
+const DEMO_TWEAKS = [{"Id": "power-ac", "Name": "Hálózati áramon ne aludjon el", "Desc": "Alvás és hibernálás kikapcsolása töltőn. Akkumulátoron nem változik.", "Recommended": true}, {"Id": "power-high", "Name": "Nagy teljesítményű energiaséma", "Desc": "Asztali gépekhez ajánlott, laptopon többet fogyaszt.", "Recommended": false}, {"Id": "file-ext", "Name": "Fájlkiterjesztések megjelenítése", "Desc": "Pl. a szamla.pdf.exe azonnal felismerhető.", "Recommended": true}, {"Id": "hidden-files", "Name": "Rejtett fájlok megjelenítése", "Desc": "A rejtett mappák és fájlok láthatók lesznek az Fájlkezelőben.", "Recommended": false}, {"Id": "no-ads", "Name": "Reklámok és javasolt appok tiltása", "Desc": "Start menü ajánlások, magától települő appok és tippek kikapcsolása.", "Recommended": true}, {"Id": "no-bing", "Name": "Bing webes keresés kikapcsolása", "Desc": "A Start menü keresője csak a gépen keres.", "Recommended": true}, {"Id": "debloat", "Name": "Bloatware eltávolítása", "Desc": "Candy Crush, TikTok, Clipchamp, Solitaire, News, Skype és hasonló előre telepített appok törlése.", "Recommended": true}, {"Id": "classic-menu", "Name": "Klasszikus jobbklikk menü (Windows 11)", "Desc": "Rögtön a teljes helyi menü jelenik meg, a \"További lehetőségek\" kattintás nélkül.", "Recommended": false}, {"Id": "taskbar-left", "Name": "Tálca balra igazítása (Windows 11)", "Desc": "A Start gomb a bal sarokba kerül, mint Windows 10-en.", "Recommended": false}, {"Id": "no-faststartup", "Name": "Gyors rendszerindítás kikapcsolása", "Desc": "Valódi leállítás, kevesebb illesztőprogram- és frissítési hiba.", "Recommended": false}, {"Id": "rdp", "Name": "Távoli asztal engedélyezése", "Desc": "RDP bekapcsolása és engedélyezése a tűzfalon.", "Recommended": false}, {"Id": "windows-update", "Name": "Windows Update indítása", "Desc": "Frissítések keresése és a Windows Update megnyitása a végén.", "Recommended": true}];
+const DEMO_HEALTH = {
+  Generated: '', Machine: { Pc: 'DEMO-PC', Manufacturer: 'Dell Inc.', Model: 'Latitude 5490', Type: 'Laptop', Serial: 'DEMO123',
+    Cpu: 'Intel Core i5-8350U', Ram: '8 GB', Os: 'Windows 10 Pro 22H2 (build 19045.5011)', Bios: '1.18.0 (2022.05.10.)' },
+  Items: [
+    { Section: 'Rendszer', Name: 'Windows', Value: 'Windows 10 Pro 22H2 (build 19045.5011)', Level: 'bad', Advice: 'A Windows 10 támogatása 2025. október 14-én megszűnt, biztonsági frissítést már nem kap. Windows 11-re frissítés (vagy gépcsere) javasolt.' },
+    { Section: 'Rendszer', Name: 'Utolsó újraindítás', Value: '2026.11.19. (22 napja)', Level: 'warn', Advice: 'Régóta nem volt újraindítva. Egy újraindítás sok lassulást és frissítési hibát megold.' },
+    { Section: 'Rendszer', Name: 'Függő újraindítás', Value: 'Nincs', Level: 'ok', Advice: '' },
+    { Section: 'Rendszer', Name: 'Windows aktiválás', Value: 'Aktiválva', Level: 'ok', Advice: '' },
+    { Section: 'Hardver', Name: 'Processzor', Value: 'Intel Core i5-8350U (4 mag / 8 szál)', Level: 'info', Advice: '' },
+    { Section: 'Hardver', Name: 'Memória (RAM)', Value: '8 GB (1 modul, 2 foglalatból, 2400 MHz)', Level: 'warn', Advice: 'Kevés a memória a mai programokhoz, ez lassuláshoz vezet. RAM-bővítés javasolt (legalább 16 GB). Van szabad memóriafoglalat.' },
+    { Section: 'Hardver', Name: 'TPM / Secure Boot', Value: 'TPM 2.0 · Secure Boot be', Level: 'info', Advice: '' },
+    { Section: 'Hardver', Name: 'Eszközkezelő hibák', Value: 'Nincs', Level: 'ok', Advice: '' },
+    { Section: 'Tárolók', Name: 'SAMSUNG MZ7LN256', Value: '238 GB · SSD · SATA · kopás 61% · 38 °C · 21 404 üzemóra', Level: 'warn', Advice: 'Az SSD kopása jelentős, érdemes figyelni.' },
+    { Section: 'Tárolók', Name: 'Meghajtó C:', Value: '14 GB szabad / 237 GB (6%)', Level: 'bad', Advice: 'Nagyon kevés a szabad hely, ez lassulást és frissítési hibákat okoz. Takarítás vagy nagyobb meghajtó javasolt.' },
+    { Section: 'Akkumulátor', Name: 'Akkumulátor állapota', Value: '54% az eredeti kapacitásból (37 260 / 68 000 mWh), 612 ciklus', Level: 'bad', Advice: 'Az akkumulátor erősen elhasználódott, csere javasolt.' },
+    { Section: 'Biztonság', Name: 'Vírusvédelem', Value: 'Microsoft Defender – aktív, naprakész', Level: 'ok', Advice: '' },
+    { Section: 'Biztonság', Name: 'Tűzfal', Value: 'Bekapcsolva', Level: 'ok', Advice: '' },
+    { Section: 'Biztonság', Name: 'Meghajtótitkosítás (BitLocker)', Value: 'Kikapcsolva', Level: 'warn', Advice: 'Laptopnál javasolt a titkosítás: elvesztés vagy lopás esetén így nem férnek hozzá az adatokhoz.' },
+    { Section: 'Frissítések', Name: 'Utolsó Windows-frissítés', Value: '2026.11.12. (29 napja, KB5048652)', Level: 'ok', Advice: '' },
+    { Section: 'Frissítések', Name: 'Függő frissítések', Value: '1 Windows-frissítés, 2 illesztőprogram (utolsó keresés alapján)', Level: 'warn', Advice: 'Telepítetlen Windows-frissítések vannak.' },
+    { Section: 'Stabilitás (30 nap)', Name: 'Kékhalál (BSOD)', Value: 'Nem volt', Level: 'ok', Advice: '' },
+    { Section: 'Stabilitás (30 nap)', Name: 'Váratlan leállás', Value: '1 alkalom', Level: 'info', Advice: '' },
+    { Section: 'Teljesítmény', Name: 'Automatikusan induló programok', Value: '19 db', Level: 'warn', Advice: 'Sok program indul a Windows-szal, ez lassítja az indulást. Gépgyorsítás javasolt.' }
+  ],
+  Pending: ['2026-12 Cumulative Update for Windows 10 Version 22H2 (KB5050001)']
+};
+const DEMO_DRIVERS = [
+  { Key: 'dell:0', Source: 'Dell', Name: 'Dell Latitude 5490 System BIOS', Kind: 'bios', Category: 'BIOS · Urgent', Current: '1.18.0', New: '1.38.0', Date: '2025-09-17', Size: '24 MB', Installable: true },
+  { Key: 'dell:1', Source: 'Dell', Name: 'Intel UHD Graphics Driver', Kind: 'driver', Category: 'Video · Recommended', Current: '', New: '31.0.101.2130', Date: '2025-06-02', Size: '512 MB', Installable: true },
+  { Key: 'dell:2', Source: 'Dell', Name: 'Realtek High Definition Audio Driver', Kind: 'driver', Category: 'Audio · Recommended', Current: '', New: '6.0.9549.1', Date: '2025-03-11', Size: '41 MB', Installable: true },
+  { Key: 'dell:3', Source: 'Dell', Name: 'Dell Command | Update Application', Kind: 'app', Category: 'Application · Optional', Current: '', New: '5.5.0', Date: '2025-10-01', Size: '38 MB', Installable: true },
+  { Key: 'wu:4', Source: 'Windows Update', Name: 'Intel Corporation - Bluetooth - 22.250.0.2', Kind: 'driver', Category: 'Bluetooth', Current: '21.40.0.1', New: '22.250.0.2', Date: '2025.07.14.', Size: '12 MB', Installable: true },
+  { Key: 'wu:5', Source: 'Windows Update', Name: 'Intel - net - 23.60.0.10', Kind: 'driver', Category: 'Net', Current: '22.170.0.3', New: '23.60.0.10', Date: '2025.05.20.', Size: '31 MB', Installable: true }
+];
+
+function demoEmit(m) { if (DEMO && S) agentMsg(m); }
+const demoWait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function startDemo() {
+  DEMO = { installed: new Set(['Mozilla.Firefox', 'Microsoft.Teams', 'Dell.CommandUpdate']), cancel: false, busy: false };
+  startSession(DEMO_ID, 'DEMO-PC');
+  $('banner').textContent = 'DEMÓ MÓD – próbaadatok, valódi gép nincs mögötte. Semmi nem települ és semmi nem fut sehol.';
+  $('banner').classList.remove('hidden');
+  const catalog = DEMO_CATALOG.map((x) => ({ ...x, OemOk: !x.Oem || x.Oem === 'Dell' }));
+  demoEmit({ T: 'info', Pc: 'DEMO-PC', Manufacturer: 'Dell Inc.', Model: 'Latitude 5490', Os: 'Windows 10 Pro', Catalog: catalog, Tweaks: DEMO_TWEAKS, DefaultPack: DEMO_PACK, Busy: false });
+  demoEmit({ T: 'log', Text: 'Demó ügyfél csatlakoztatva.', Color: 'Green' });
+  setTimeout(() => demoEmit({ T: 'ready', Version: 'v1.12.350 (demó)', Installed: [...DEMO.installed] }), 500);
+}
+
+async function demoRun(mode, steps) {
+  const d = DEMO; d.cancel = false;
+  demoEmit({ T: 'busy', Busy: true, Mode: mode });
+  try { await steps(d); } finally { if (DEMO === d) demoEmit({ T: 'finished' }); }
+}
+
+async function demoList(mode, items, keyField, msgType, statusFor) {
+  await demoRun(mode, async (d) => {
+    for (const it of items) demoEmit({ T: msgType, [keyField]: it.key, Status: 'Queued' });
+    const results = [];
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (d.cancel || DEMO !== d) { demoEmit({ T: msgType, [keyField]: it.key, Status: 'Cancelled' }); continue; }
+      demoEmit({ T: 'progress', Done: i, Total: items.length, Name: it.name });
+      demoEmit({ T: msgType, [keyField]: it.key, Status: 'Running' });
+      demoEmit({ T: 'log', Text: '', Color: 'Gray' });
+      demoEmit({ T: 'log', Text: ` ${it.name}`, Color: 'White' });
+      await demoWait(900 + Math.random() * 900);
+      if (DEMO !== d) return;
+      const st = statusFor(it);
+      demoEmit({ T: 'log', Text: `  -> ${st} (demó)`, Color: st === 'Failed' ? 'Red' : 'Green' });
+      demoEmit({ T: msgType, [keyField]: it.key, Status: st });
+      results.push({ Name: it.name, Status: st, Via: 'demó' });
+    }
+    demoEmit({ T: 'done', Results: results });
+  });
+}
+
+function demoCommand(m) {
+  const d = DEMO; if (!d) return;
+  if (m.t === 'disconnect') { DEMO = null; return; }
+  if (m.t === 'cancel') { d.cancel = true; return; }
+  const ids = Array.isArray(m.ids) ? m.ids : [];
+  switch (m.t) {
+    case 'install':
+    case 'uninstall': {
+      const items = ids.map((id) => DEMO_CATALOG.find((x) => x.Id === id)).filter(Boolean).map((x) => ({ key: x.Num, name: x.Name, id: x.Id }));
+      demoList(m.t, items, 'Num', 'status', (it) => {
+        if (m.t === 'uninstall') { if (!d.installed.has(it.id)) return 'NotInstalled'; d.installed.delete(it.id); return 'OK'; }
+        if (d.installed.has(it.id)) return 'Already';
+        d.installed.add(it.id); return it.id === 'Microsoft.Office' ? 'Reboot' : 'OK';
+      });
+      return;
+    }
+    case 'tweaks': {
+      const items = ids.map((id) => DEMO_TWEAKS.find((x) => x.Id === id)).filter(Boolean).map((x) => ({ key: x.Id, name: x.Name }));
+      demoEmit({ T: 'log', Text: 'Visszaállítási pont létrehozása (demó)…', Color: 'Cyan' });
+      demoList('tweaks', items, 'Id', 'tweak', () => 'OK');
+      return;
+    }
+    case 'update':
+      demoList('update', [{ key: 0, name: 'winget upgrade --all' }], 'Num', 'status', () => 'OK');
+      return;
+    case 'refresh':
+      demoEmit({ T: 'ready', Version: 'v1.12.350 (demó)', Installed: [...d.installed] });
+      return;
+    case 'health':
+      demoRun('health', async (dd) => {
+        demoEmit({ T: 'log', Text: 'Gépállapot felmérése (demó)…', Color: 'Cyan' });
+        for (const s of ['Rendszer', 'Hardver', 'Tárolók', 'Akkumulátor', 'Biztonság', 'Frissítések', 'Eseménynapló (30 nap)', 'Teljesítmény']) {
+          demoEmit({ T: 'log', Text: ' ' + s + '...', Color: 'Gray' }); await demoWait(300);
+          if (dd.cancel || DEMO !== dd) return;
+        }
+        const now = new Date();
+        const rep = JSON.parse(JSON.stringify(DEMO_HEALTH));
+        rep.Generated = now.toLocaleDateString('hu-HU') + ' ' + now.toTimeString().slice(0, 5);
+        demoEmit({ T: 'log', Text: 'Felmérés kész: 3 súlyos, 6 figyelmeztetés.', Color: 'Yellow' });
+        demoEmit({ T: 'health', Report: rep });
+      });
+      return;
+    case 'drivers':
+      demoRun('drivers', async (dd) => {
+        demoEmit({ T: 'log', Text: 'Illesztőprogram-frissítések keresése (demó)…', Color: 'Cyan' });
+        demoEmit({ T: 'progress', Done: 0, Total: 2, Name: 'Windows Update' }); await demoWait(1200);
+        if (dd.cancel || DEMO !== dd) return;
+        demoEmit({ T: 'progress', Done: 1, Total: 2, Name: 'Gyártói frissítések (Dell Inc.)' }); await demoWait(1200);
+        if (DEMO !== dd) return;
+        demoEmit({ T: 'drivers', Items: DEMO_DRIVERS, Notes: ['Demó: a valódi keresés Dell gépen szükség esetén telepíti a Dell Command Update-et.'] });
+      });
+      return;
+    case 'driverinstall': {
+      const items = ids.map((k) => DEMO_DRIVERS.find((x) => x.Key === k)).filter(Boolean)
+        .sort((a, b) => (a.Kind === 'bios' || a.Kind === 'firmware') - (b.Kind === 'bios' || b.Kind === 'firmware'))
+        .map((x) => ({ key: x.Key, name: x.Name, kind: x.Kind }));
+      demoList('driverinstall', items, 'Key', 'driver', (it) => (it.kind === 'bios' || it.kind === 'driver' && /Graphics/.test(it.name) ? 'Reboot' : 'OK'));
+      return;
+    }
+  }
+}
+
 // ---------------- drivers ----------------
 const KIND = { bios: 'BIOS', firmware: 'firmware', app: 'alkalmazás', driver: '' };
 function renderDrivers() {
@@ -864,6 +1016,7 @@ $('loginForm').onsubmit = async (e) => {
 $('connectForm').onsubmit = (e) => {
   e.preventDefault();
   $('connectErr').textContent = '';
+  if ($('cid').value.replace(/\D/g, '') === DEMO_ID) { startDemo(); return; }
   if (!ws || ws.readyState !== 1) { $('connectErr').textContent = 'Nincs kapcsolat a szerverrel. Lépj be újra.'; show('loginView'); return; }
   $('connectBtn').disabled = true;
   send({ t: 'connect', id: $('cid').value.replace(/\D/g, ''), password: $('cpw').value.trim() });
