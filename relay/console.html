@@ -104,6 +104,51 @@
   .hempty { color: var(--muted); margin-top: 40px; text-align: center; }
   #printReport { display: none; }
 
+  /* ---------- phone / narrow screens ---------- */
+  @media (max-width: 760px) {
+    header { height: 56px; padding: 0 14px; gap: 12px; }
+    header svg.logo { height: 24px; }
+    header .title { display: none; }
+    header .pc { font-size: 11px; min-width: 0; max-width: 55vw; }
+    header .pc b, header .pc span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .center { min-height: calc(100dvh - 56px); padding: 16px; align-items: start; }
+    .card { padding: 22px 18px; }
+    input[type=text], input[type=password], textarea { font-size: 16px !important; }  /* no iOS zoom */
+    input.big { font-size: 22px !important; }
+
+    #session { grid-template-columns: 1fr; grid-template-rows: auto 1fr; height: calc(100dvh - 56px); }
+    nav { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 2px 4px; padding: 6px 10px; border-right: 0; border-bottom: 1px solid var(--line); }
+    nav button { white-space: nowrap; padding: 8px 9px; flex: none; }
+    nav button[data-short] { font-size: 0; }
+    nav button[data-short]::after { content: attr(data-short); font-size: 13.5px; }
+    nav button.on { box-shadow: inset 0 -2px 0 var(--mint); }
+    nav .grow { display: none; }
+    nav .who { order: 10; padding: 2px 4px; flex: 1 1 auto; font-size: 12px; display: flex; gap: 8px; align-items: baseline; }
+    nav .who b { font-size: 14px; display: inline; }
+    nav #disconnectBtn { order: 11; margin: 0 !important; padding: 7px 10px; flex: none; }
+
+    .toolbar { flex-wrap: wrap; padding: 10px 14px; gap: 6px; }
+    .toolbar .spacer { display: none; }
+    .toolbar input { max-width: none; flex: 1 1 100%; }
+    .toolbar > span { flex: 1 1 100%; font-size: 12px; }
+    .toolbar .btn { flex: 1 1 auto; padding: 8px 10px; }
+    .page { padding: 4px 14px 16px; }
+    .grid { grid-template-columns: 1fr !important; gap: 8px; }
+    .tile { min-height: 0; }
+
+    footer { flex-wrap: wrap; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); gap: 6px; }
+    footer .status { flex: 1 1 100%; }
+    footer .btn { flex: 1 1 auto; padding: 10px 8px; }
+
+    .hsum .k { flex: 1 1 0; min-width: 0; padding: 10px 12px; }
+    .hsum .k b { font-size: 20px; }
+    .hrow { grid-template-columns: 12px 1fr; gap: 4px 10px; padding: 10px 12px; }
+    .hrow > div:nth-child(3) { grid-column: 2; font-size: 13px; }
+    .drow { grid-template-columns: 22px 1fr; gap: 4px 10px; padding: 10px 12px; }
+    .drow .st { grid-column: 2; text-align: left; white-space: normal; padding: 0; }
+    .banner { margin: 10px 14px 0; }
+  }
+
   /* drivers */
   .drow { display: grid; grid-template-columns: 22px 1fr auto; gap: 12px; align-items: start; padding: 11px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 6px; cursor: pointer; user-select: none; }
   .drow:hover { background: var(--surface-h); border-color: var(--line-h); }
@@ -207,14 +252,14 @@
 <!-- 3. session -->
 <section id="session" class="hidden">
   <nav>
-    <button data-page="apps" class="on">Alkalmazások</button>
-    <button data-page="tweaks">Rendszerbeállítások</button>
-    <button data-page="health">Gépállapot</button>
-    <button data-page="drivers">Illesztőprogramok</button>
+    <button data-page="apps" data-short="Appok" class="on">Alkalmazások</button>
+    <button data-page="tweaks" data-short="Beállítások">Rendszerbeállítások</button>
+    <button data-page="health" data-short="Állapot">Gépállapot</button>
+    <button data-page="drivers" data-short="Driverek">Illesztőprogramok</button>
     <button data-page="log">Napló</button>
     <div class="grow"></div>
     <div class="who">Ügyfél<b id="whoId"></b></div>
-    <button class="btn danger" id="disconnectBtn" style="margin:4px 6px 0">Kapcsolat bontása</button>
+    <button class="btn danger" id="disconnectBtn" data-short="Bontás" style="margin:4px 6px 0">Kapcsolat bontása</button>
   </nav>
   <main>
     <div class="banner hidden" id="banner"></div>
