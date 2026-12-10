@@ -24,7 +24,7 @@ namespace HpcTech.Support
     /// </summary>
     sealed class SupportWindow
     {
-        static readonly HashSet<string> Commands = new HashSet<string> { "install", "uninstall", "tweaks", "update", "refresh", "cancel", "health" };
+        static readonly HashSet<string> Commands = new HashSet<string> { "install", "uninstall", "tweaks", "update", "refresh", "cancel", "health", "drivers", "driverinstall" };
         const string PasswordChars = "abcdefghjkmnpqrstuvwxyz23456789";
 
         public readonly Window Window;
@@ -205,6 +205,15 @@ namespace HpcTech.Support
                     Log("Munkatárs: gépállapot felmérése (csak lekérdezés)", "Cyan");
                     engine.Start("Job-Health", "health");
                     break;
+                case "drivers":
+                    Log("Munkatárs: illesztőprogram-frissítések keresése (csak lekérdezés)", "Cyan");
+                    engine.Start("Job-DriverScan", "drivers");
+                    break;
+                case "driverinstall":
+                    if (ids.Length == 0) return;
+                    Log($"Munkatárs: {ids.Length} illesztőprogram/BIOS frissítés telepítése", "Cyan");
+                    engine.Start("Job-DriverInstall", "driverinstall", s => s["JobIds"] = ids);
+                    break;
             }
         }
 
@@ -256,6 +265,9 @@ namespace HpcTech.Support
                     break;
                 case "health":
                     statusText.Text = "Gépállapot-felmérés kész.";
+                    break;
+                case "drivers":
+                    statusText.Text = "Illesztőprogram-keresés kész.";
                     break;
                 case "fatal":
                     statusText.Text = "A winget nem érhető el ezen a gépen.";
