@@ -1,0 +1,7 @@
+agent/bin/
+agent/obj/
+agent/Resources/engine.ps1
+agent/Resources/apps.json
+out/
+relay/node_modules/
+relay/.env

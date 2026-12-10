@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>HPCTech-Tavsegitseg</AssemblyName>
+    <RootNamespace>HpcTech.Support</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version>1.0.0</Version>
+    <Product>HPC Tech Tavsegitseg</Product>
+    <Company>HPC Tech</Company>
+    <Description>HPC Tech tavsegitseg - programtelepites</Description>
+    <Copyright>HPC Tech</Copyright>
+    <DebugType>none</DebugType>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="PresentationFramework" />
+    <Reference Include="PresentationCore" />
+    <Reference Include="WindowsBase" />
+    <Reference Include="System.Xaml" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Web.Extensions" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.PowerShell.5.1.ReferenceAssemblies" Version="1.0.0" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\Window.xaml" LogicalName="Window.xaml" />
+    <EmbeddedResource Include="Resources\jobs.ps1" LogicalName="jobs.ps1" />
+    <EmbeddedResource Include="Resources\engine.ps1" LogicalName="engine.ps1" />
+    <EmbeddedResource Include="Resources\apps.json" LogicalName="apps.json" />
+  </ItemGroup>
+</Project>

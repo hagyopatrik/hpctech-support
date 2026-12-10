@@ -1,0 +1,17 @@
+{
+  "name": "hpctech-support-relay",
+  "version": "1.0.0",
+  "private": true,
+  "description": "HPC Tech QuickSupport relay",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "ws": "^8.18.0",
+    "ldapts": "^7.3.0"
+  }
+}

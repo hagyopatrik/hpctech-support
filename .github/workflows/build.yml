@@ -1,0 +1,63 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  repository_dispatch:
+    types: [installer-updated]
+
+permissions:
+  contents: write
+
+jobs:
+  agent:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout installer (engine + app list)
+        uses: actions/checkout@v4
+        with:
+          repository: hagyopatrik/hpctech-installer
+          path: installer
+
+      - name: Generate engine from Install-Apps.ps1
+        shell: powershell
+        run: ./tools/Build-Engine.ps1 -Installer installer/Install-Apps.ps1 -Catalog installer/apps.json -OutDir agent/Resources
+
+      - name: Build
+        run: dotnet build agent/HpcTechSupport.csproj -c Release -o out -p:Version=1.0.${{ github.run_number }}
+
+      - name: Self-test on Windows
+        shell: powershell
+        run: |
+          $p = Start-Process -FilePath out/HPCTech-Tavsegitseg.exe -ArgumentList '--selftest','--out','selftest.json','--relay','wss://support.hpctech.hu/agent' -Wait -PassThru
+          Get-Content selftest.json
+          if ($p.ExitCode -ne 0) { throw "self-test failed ($($p.ExitCode))" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HPCTech-Tavsegitseg
+          path: out/HPCTech-Tavsegitseg.exe
+
+      - name: Publish release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          tag="v1.0.${{ github.run_number }}"
+          gh release create "$tag" out/HPCTech-Tavsegitseg.exe --title "HPC Tech Tavsegitseg $tag" --notes "Automatic build from ${GITHUB_SHA::7}" --latest
+
+  relay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+        working-directory: relay
+      - run: node --check server.js
+        working-directory: relay

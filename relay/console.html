@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>HPC Tech – Távsegítség</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'%3E%3Crect width='120' height='120' rx='28' fill='%230F1B1E'/%3E%3Cpath d='M36 32v56M84 32v56' stroke='%23fff' stroke-width='14' stroke-linecap='round'/%3E%3Cpath d='M36 60h48' stroke='%23fff' stroke-width='7'/%3E%3Ccircle cx='60' cy='60' r='10.5' fill='%235FD4A3'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #111A1E; --bg2: #0F1B1E; --surface: #16242A; --surface-h: #1C2E35;
+    --line: #243940; --line-h: #335159; --text: #E8EEEF; --muted: #8FA3A8;
+    --mint: #5FD4A3; --green: #0E7C5A; --amber: #E5B567; --danger: #E89090;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif; }
+  button, input { font: inherit; color: inherit; }
+  .hidden { display: none !important; }
+
+  header { display: flex; align-items: center; gap: 20px; padding: 18px 28px; background: var(--bg2); border-bottom: 1px solid var(--line); }
+  header svg.logo { height: 34px; width: auto; }
+  header .title { color: var(--muted); font-size: 15px; border-left: 1px solid var(--line); padding-left: 20px; }
+  header .spacer { flex: 1; }
+  header .pc { text-align: right; font-size: 13px; color: var(--muted); }
+  header .pc b { color: var(--text); font-weight: 600; display: block; }
+
+  .center { min-height: calc(100vh - 72px); display: grid; place-items: center; padding: 24px; }
+  .card { width: 380px; max-width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 28px; }
+  .card h1 { margin: 0 0 6px; font-size: 20px; font-weight: 600; }
+  .card p { margin: 0 0 20px; color: var(--muted); }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 14px 0 6px; text-transform: uppercase; letter-spacing: .06em; }
+  input[type=text], input[type=password] { width: 100%; padding: 11px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; outline: none; }
+  input:focus { border-color: var(--mint); }
+  input.big { font-size: 22px; letter-spacing: .12em; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+  .check { display: flex; gap: 8px; align-items: center; margin-top: 14px; color: var(--muted); font-size: 13px; text-transform: none; letter-spacing: 0; }
+  .err { color: var(--danger); min-height: 20px; margin-top: 12px; font-size: 13px; }
+
+  .btn { background: transparent; border: 1px solid #2C434A; border-radius: 8px; padding: 9px 16px; cursor: pointer; white-space: nowrap; }
+  .btn:hover:not(:disabled) { background: var(--surface-h); border-color: var(--line-h); }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .btn.primary { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; }
+  .btn.primary:hover:not(:disabled) { background: #12946C; border-color: #12946C; }
+  .btn.danger:hover:not(:disabled) { border-color: var(--danger); color: var(--danger); }
+  .btn.wide { width: 100%; margin-top: 22px; padding: 11px; }
+
+  /* session */
+  #session { display: grid; grid-template-columns: 220px 1fr; height: calc(100vh - 72px); }
+  nav { background: var(--bg2); border-right: 1px solid var(--line); padding: 18px 12px; display: flex; flex-direction: column; gap: 4px; }
+  nav button { text-align: left; background: none; border: 0; border-radius: 8px; padding: 10px 14px; cursor: pointer; color: var(--muted); }
+  nav button:hover { background: var(--surface); color: var(--text); }
+  nav button.on { background: var(--surface); color: var(--text); box-shadow: inset 3px 0 0 var(--mint); }
+  nav .grow { flex: 1; }
+  nav .who { font-size: 12px; color: var(--muted); padding: 10px 14px; }
+  nav .who b { color: var(--mint); font-family: ui-monospace, Consolas, monospace; font-size: 14px; display: block; }
+
+  main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .toolbar { display: flex; gap: 8px; align-items: center; padding: 16px 24px; border-bottom: 1px solid var(--line); }
+  .toolbar input { max-width: 320px; }
+  .toolbar .spacer { flex: 1; }
+  .page { flex: 1; overflow: auto; padding: 8px 24px 24px; }
+  .page::-webkit-scrollbar { width: 8px; } .page::-webkit-scrollbar-thumb { background: #2C434A; border-radius: 4px; }
+
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 600; margin: 22px 0 10px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+  .tile { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px 12px 44px; cursor: pointer; user-select: none; min-height: 62px; }
+  .tile:hover { background: var(--surface-h); border-color: var(--line-h); }
+  .tile.sel { border-color: var(--mint); background: #183A33; }
+  .tile.dis { opacity: .45; cursor: default; }
+  .tile .box { position: absolute; left: 14px; top: 14px; width: 18px; height: 18px; border-radius: 5px; border: 1.5px solid #4A6A72; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: var(--bg); }
+  .tile.sel .box { background: var(--mint); border-color: var(--mint); }
+  .tile .name { font-weight: 600; }
+  .tile .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .sub.mint { color: var(--mint); } .sub.amber { color: var(--amber); } .sub.danger { color: var(--danger); }
+  .tweak { padding-right: 14px; }
+  .tweak .desc { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .tag { display: inline-block; font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--mint); border: 1px solid #2B5A4B; border-radius: 4px; padding: 0 5px; margin-left: 6px; vertical-align: 1px; }
+
+  #log { font: 12.5px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; word-break: break-word; padding-top: 16px; }
+  .c-Gray { color: #B8C4C7; } .c-DarkGray { color: #6E8287; } .c-White { color: #E8EEEF; } .c-Green { color: #5FD4A3; }
+  .c-Cyan { color: #8FD9E8; } .c-Yellow { color: #E5B567; } .c-Red { color: #E89090; } .c-Magenta { color: #D7A1E0; }
+
+  footer { display: flex; align-items: center; gap: 8px; padding: 14px 24px; border-top: 1px solid var(--line); background: var(--bg2); }
+  footer .status { flex: 1; min-width: 0; }
+  footer .status .txt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+  .bar { height: 4px; background: var(--line); border-radius: 2px; margin-top: 7px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--mint); transition: width .3s; }
+
+  .banner { margin: 16px 24px 0; padding: 10px 14px; border-radius: 8px; border: 1px solid #5A4A2B; background: #2A251A; color: var(--amber); }
+</style>
+</head>
+<body>
+<header>
+  <svg class="logo" viewBox="0 0 478 120" aria-label="HPC Tech">
+    <rect width="120" height="120" rx="28" fill="#fff"/>
+    <path d="M36 32v56M84 32v56" stroke="#0F1B1E" stroke-width="14" stroke-linecap="round"/>
+    <path d="M36 60h48" stroke="#0F1B1E" stroke-width="7"/>
+    <circle cx="60" cy="60" r="10.5" fill="#0E7C5A"/>
+    <g transform="translate(160 35) scale(.5)" fill="none" stroke-width="16">
+      <path stroke="#fff" d="M8 0v100M60 0v100M8 50h52"/>
+      <path stroke="#fff" transform="translate(90 0)" d="M8 100V8h29a23 23 0 0 1 0 46H8"/>
+      <path stroke="#fff" transform="translate(180 0)" d="M68 8H38A30 30 0 0 0 8 38v24a30 30 0 0 0 30 30h30"/>
+      <path stroke="#5FD4A3" transform="translate(298 0)" d="M0 8h68M34 8v92"/>
+      <path stroke="#5FD4A3" transform="translate(388 0)" d="M68 8H8v84h60M8 50h50"/>
+      <path stroke="#5FD4A3" transform="translate(478 0)" d="M68 8H38A30 30 0 0 0 8 38v24a30 30 0 0 0 30 30h30"/>
+      <path stroke="#5FD4A3" transform="translate(568 0)" d="M8 0v100M60 0v100M8 50h52"/>
+    </g>
+  </svg>
+  <div class="title">Távsegítség</div>
+  <div class="spacer"></div>
+  <div class="pc hidden" id="pcInfo"><b id="pcName"></b><span id="pcSub"></span></div>
+</header>
+
+<!-- 1. technician sign-in -->
+<section class="center hidden" id="loginView">
+  <form class="card" id="loginForm">
+    <h1>Technikusi belépés</h1>
+    <p>HPC Tech fiókkal (LDAP).</p>
+    <label for="user">Felhasználónév</label>
+    <input type="text" id="user" required autocomplete="username" autocapitalize="off" spellcheck="false">
+    <label for="pass">Jelszó</label>
+    <input type="password" id="pass" required autocomplete="current-password">
+    <button class="btn primary wide" type="submit" id="loginBtn">Belépés</button>
+    <div class="err" id="loginErr"></div>
+  </form>
+</section>
+
+<!-- 2. connect to a customer -->
+<section class="center hidden" id="connectView">
+  <form class="card" id="connectForm" autocomplete="off">
+    <h1>Csatlakozás ügyfélhez</h1>
+    <p>Kérd el az ügyféltől a HPC Tech távsegítség ablakában látható azonosítót és jelszót.</p>
+    <label for="cid">Azonosító</label>
+    <input type="text" id="cid" class="big" inputmode="numeric" placeholder="000 000 000" required>
+    <label for="cpw">Jelszó</label>
+    <input type="text" id="cpw" class="big" placeholder="••••••" required spellcheck="false">
+    <button class="btn primary wide" type="submit" id="connectBtn">Csatlakozás</button>
+    <div class="err" id="connectErr"></div>
+    <button class="btn wide" type="button" id="logoutBtn" style="margin-top:8px">Kijelentkezés</button>
+  </form>
+</section>
+
+<!-- 3. session -->
+<section id="session" class="hidden">
+  <nav>
+    <button data-page="apps" class="on">Alkalmazások</button>
+    <button data-page="tweaks">Rendszerbeállítások</button>
+    <button data-page="log">Napló</button>
+    <div class="grow"></div>
+    <div class="who">Ügyfél<b id="whoId"></b></div>
+    <button class="btn danger" id="disconnectBtn" style="margin:4px 6px 0">Kapcsolat bontása</button>
+  </nav>
+  <main>
+    <div class="banner hidden" id="banner"></div>
+    <div class="toolbar" id="appsBar">
+      <input type="text" id="search" placeholder="Keresés…">
+      <div class="spacer"></div>
+      <button class="btn" id="packBtn">Alapcsomag</button>
+      <button class="btn" id="allBtn">Mind</button>
+      <button class="btn" id="noneBtn">Egyik sem</button>
+      <button class="btn" id="refreshBtn" title="Telepített appok újraellenőrzése">Frissítés ↻</button>
+    </div>
+    <div class="toolbar hidden" id="tweaksBar">
+      <span style="color:var(--muted)">A beállítások előtt automatikusan visszaállítási pont készül.</span>
+      <div class="spacer"></div>
+      <button class="btn" id="recBtn">Ajánlottak</button>
+      <button class="btn" id="tnoneBtn">Egyik sem</button>
+    </div>
+    <div class="page" id="appsPage"></div>
+    <div class="page hidden" id="tweaksPage"></div>
+    <div class="page hidden" id="logPage"><div id="log"></div></div>
+    <footer>
+      <div class="status"><div class="txt" id="statusTxt">Kapcsolódás…</div><div class="bar"><i id="bar"></i></div></div>
+      <button class="btn danger hidden" id="cancelBtn">Megszakítás</button>
+      <button class="btn" id="updateBtn">Összes frissítése</button>
+      <button class="btn danger" id="uninstallBtn">Eltávolítás</button>
+      <button class="btn primary" id="installBtn">Telepítés</button>
+      <button class="btn primary hidden" id="applyBtn">Beállítások alkalmazása</button>
+    </footer>
+  </main>
+</section>
+
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const wsUrl = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/tech';
+
+let ws = null, page = 'apps', me = '';
+let S = null; // session state
+
+const STATUS = {
+  Queued: ['Sorban áll', ''], Already: ['Már telepítve, naprakész', 'mint'], Reboot: ['Újraindítás szükséges', 'amber'],
+  Skipped: ['Kihagyva (nem ehhez a géphez)', ''], NotInstalled: ['Nincs telepítve', ''], Cancelled: ['Megszakítva', '']
+};
+function statusView(st, mode) {
+  if (st === 'Running') return [mode === 'uninstall' ? 'Eltávolítás…' : mode === 'tweaks' ? 'Alkalmazás…' : 'Telepítés…', 'mint'];
+  if (st === 'OK') return mode === 'uninstall' ? ['Eltávolítva', ''] : mode === 'tweaks' ? ['Alkalmazva', 'mint'] : ['Telepítve', 'mint'];
+  return STATUS[st] || ['Hiba – részletek a Naplóban', 'danger'];
+}
+
+function show(view) {
+  for (const v of ['loginView', 'connectView', 'session']) $(v).classList.toggle('hidden', v !== view);
+  $('pcInfo').classList.toggle('hidden', view !== 'session');
+}
+
+function openSocket() {
+  ws = new WebSocket(wsUrl);
+  ws.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch { return; } handle(m); };
+  ws.onclose = () => {
+    ws = null;
+    if (S) endSession('A kapcsolat megszakadt a szerverrel.');
+    // session expired or server restarted -> back to login if the cookie is gone
+    fetch('/api/me').then((r) => { if (!r.ok) show('loginView'); });
+  };
+}
+
+async function api(path, body) {
+  const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  let data = {};
+  try { data = await r.json(); } catch {}
+  return { ok: r.ok, status: r.status, data };
+}
+
+function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+
+function handle(m) {
+  switch (m.t) {
+    case 'auth-ok':
+      me = m.user || '';
+      $('loginErr').textContent = '';
+      show('connectView'); $('cid').focus();
+      return;
+    case 'connected':
+      $('connectBtn').disabled = false;
+      startSession(m.id, m.pc);
+      return;
+    case 'connect-fail':
+      $('connectBtn').disabled = false;
+      $('connectErr').textContent = {
+        password: 'Hibás jelszó.', offline: 'Nincs ilyen azonosítójú, elérhető ügyfél.',
+        busy: 'Ehhez az ügyfélhez már csatlakozik valaki.', locked: 'Túl sok próbálkozás. Várj egy kicsit.',
+        already: 'Már van aktív kapcsolat.'
+      }[m.reason] || 'Nem sikerült csatlakozni.';
+      return;
+    case 'agent-left':
+      endSession('Az ügyfél bezárta a távsegítség ablakát.');
+      return;
+    case 'disconnected':
+      return;
+  }
+  if (S) agentMsg(m);
+}
+
+// ---------------- session ----------------
+function startSession(id, pc) {
+  S = { id, catalog: [], tweaks: [], installed: new Set(), sel: [], tsel: new Set(), busy: false, mode: '', tiles: {}, ttiles: {}, ready: false, defaultPack: [] };
+  $('whoId').textContent = id.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3');
+  $('pcName').textContent = pc || 'Ügyfél gépe';
+  $('pcSub').textContent = '';
+  $('log').textContent = '';
+  $('appsPage').textContent = ''; $('tweaksPage').textContent = '';
+  $('banner').classList.add('hidden');
+  setStatus('Adatok lekérése az ügyfél gépéről…', 0);
+  setPage('apps');
+  show('session');
+  updateButtons();
+}
+
+function endSession(text) {
+  if (!S) return;
+  S = null;
+  show('connectView');
+  $('connectErr').textContent = text || '';
+  $('cpw').value = '';
+}
+
+function agentMsg(m) {
+  switch (m.T) {
+    case 'info':
+      S.catalog = arr(m.Catalog); S.tweaks = arr(m.Tweaks); S.defaultPack = arr(m.DefaultPack);
+      $('pcName').textContent = [m.Manufacturer, m.Model].filter(Boolean).join(' ') || m.Pc || 'Ügyfél gépe';
+      S.pcBase = [m.Pc, m.Os].filter(Boolean).join(' · ');
+      renderPcSub();
+      buildApps(); buildTweaks();
+      setBusy(!!m.Busy);
+      return;
+    case 'ready':
+      S.ready = true;
+      S.installed = new Set(arr(m.Installed));
+      S.winget = m.Version ? 'winget ' + m.Version : '';
+      renderPcSub();
+      markInstalled();
+      if (!S.busy) setStatus('Kész. Válassz alkalmazásokat – minden telepítés csendes (silent) módban fut.', 0);
+      updateButtons();
+      return;
+    case 'log': addLog(m.Text, m.Color); return;
+    case 'status': setTile(m.Num, m.Status); return;
+    case 'tweak': setTweak(m.Id, m.Status); return;
+    case 'progress':
+      setStatus(`${m.Done + 1}/${m.Total}  ·  ${m.Name}`, m.Total ? m.Done / m.Total : 0);
+      return;
+    case 'done': {
+      const r = arr(m.Results);
+      const ok = r.filter((x) => ['OK', 'Already', 'Reboot'].includes(x.Status)).length;
+      const fail = r.filter((x) => x.Status === 'Failed').length;
+      let t = `Kész: ${ok} sikeres, ${fail} hiba.`;
+      if (fail) t += ' Részletek a Naplóban.';
+      if (r.some((x) => x.Status === 'Reboot')) t += ' Újraindítás szükséges.';
+      setStatus(t, 1);
+      addLog('', 'Gray'); addLog('==== ' + t, 'Cyan');
+      if (S.mode === 'install' || S.mode === 'uninstall') clearSel();
+      return;
+    }
+    case 'busy': setBusy(!!m.Busy, m.Mode); return;
+    case 'finished': setBusy(false); return;
+    case 'error': addLog('[!!] ' + m.Text, 'Red'); setStatus(m.Text, 0); return;
+  }
+}
+
+function renderPcSub() { $('pcSub').textContent = [S.pcBase, S.winget].filter(Boolean).join(' · '); }
+const arr = (x) => (x == null ? [] : Array.isArray(x) ? x : [x]);
+
+function setStatus(text, frac) {
+  $('statusTxt').textContent = text;
+  $('bar').style.width = Math.round(Math.max(0, Math.min(1, frac)) * 100) + '%';
+}
+
+function addLog(text, color) {
+  const div = document.createElement('div');
+  div.className = 'c-' + (/^[A-Za-z]+$/.test(color || '') ? color : 'Gray');
+  div.textContent = text || ' ';
+  const page = $('logPage');
+  const stick = page.scrollTop + page.clientHeight >= page.scrollHeight - 30;
+  $('log').appendChild(div);
+  while ($('log').childNodes.length > 5000) $('log').removeChild($('log').firstChild);
+  if (stick) page.scrollTop = page.scrollHeight;
+}
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+function buildApps() {
+  const root = $('appsPage'); root.textContent = ''; S.tiles = {};
+  const cats = [];
+  for (const it of S.catalog) {
+    let c = cats.find((x) => x.name === it.Category);
+    if (!c) { c = { name: it.Category, items: [] }; cats.push(c); }
+    c.items.push(it);
+  }
+  for (const c of cats) {
+    const sec = el('div'); sec.dataset.cat = '1';
+    sec.appendChild(el('h2', '', c.name));
+    const grid = el('div', 'grid');
+    for (const it of c.items) {
+      const t = el('div', 'tile'); t.dataset.name = (it.Name + ' ' + it.Id).toLowerCase();
+      const box = el('div', 'box');
+      const name = el('div', 'name', it.Name);
+      const sub = el('div', 'sub', it.OemOk === false ? 'Nem ehhez a géphez' : it.Id);
+      t.append(box, name, sub);
+      if (it.OemOk === false) t.classList.add('dis');
+      t.onclick = () => toggle(it.Num);
+      grid.appendChild(t);
+      S.tiles[it.Num] = { el: t, box, sub, item: it };
+    }
+    sec.appendChild(grid); root.appendChild(sec);
+  }
+  filter();
+}
+
+function buildTweaks() {
+  const root = $('tweaksPage'); root.textContent = ''; S.ttiles = {};
+  root.appendChild(el('h2', '', 'Rendszerbeállítások'));
+  const grid = el('div', 'grid');
+  grid.style.gridTemplateColumns = 'repeat(auto-fill, minmax(320px, 1fr))';
+  for (const tw of S.tweaks) {
+    const t = el('div', 'tile tweak');
+    const box = el('div', 'box');
+    const name = el('div', 'name', tw.Name);
+    if (tw.Recommended) name.appendChild(el('span', 'tag', 'ajánlott'));
+    const desc = el('div', 'desc', tw.Desc || '');
+    const sub = el('div', 'sub', '');
+    t.append(box, name, desc, sub);
+    t.onclick = () => {
+      if (S.busy) return;
+      S.tsel.has(tw.Id) ? S.tsel.delete(tw.Id) : S.tsel.add(tw.Id);
+      paintTweaks(); updateButtons();
+    };
+    grid.appendChild(t);
+    S.ttiles[tw.Id] = { el: t, box, sub, tw };
+  }
+  root.appendChild(grid);
+}
+
+function toggle(num) {
+  const t = S.tiles[num];
+  if (!t || S.busy || t.item.OemOk === false) return;
+  const i = S.sel.indexOf(num);
+  if (i >= 0) S.sel.splice(i, 1); else S.sel.push(num);
+  paintApps(); updateButtons();
+}
+
+function paintApps() {
+  for (const [num, t] of Object.entries(S.tiles)) {
+    const i = S.sel.indexOf(Number(num));
+    t.el.classList.toggle('sel', i >= 0);
+    t.box.textContent = i >= 0 ? String(i + 1) : '';
+  }
+}
+function paintTweaks() {
+  for (const [id, t] of Object.entries(S.ttiles)) {
+    const on = S.tsel.has(id);
+    t.el.classList.toggle('sel', on); t.box.textContent = on ? '✓' : '';
+  }
+}
+function clearSel() { S.sel = []; paintApps(); updateButtons(); }
+
+function markInstalled() {
+  for (const t of Object.values(S.tiles)) {
+    if (t.item.OemOk === false) continue;
+    const inst = S.installed.has(t.item.Id) || (t.item.Choco && S.installed.has(t.item.Choco));
+    t.sub.textContent = inst ? 'Telepítve' : t.item.Id;
+    t.sub.className = 'sub' + (inst ? ' mint' : '');
+  }
+}
+
+function setTile(num, st) {
+  const t = S.tiles[num]; if (!t) return;
+  const [txt, cls] = statusView(st, S.mode);
+  t.sub.textContent = txt; t.sub.className = 'sub' + (cls ? ' ' + cls : '');
+  if (S.mode === 'install' && ['OK', 'Already', 'Reboot'].includes(st)) S.installed.add(t.item.Id);
+  if (S.mode === 'uninstall' && st === 'OK') S.installed.delete(t.item.Id);
+}
+function setTweak(id, st) {
+  const t = S.ttiles[id]; if (!t) return;
+  const [txt, cls] = statusView(st, 'tweaks');
+  t.sub.textContent = txt; t.sub.className = 'sub' + (cls ? ' ' + cls : '');
+}
+
+function filter() {
+  const q = $('search').value.trim().toLowerCase();
+  for (const sec of $('appsPage').children) {
+    let any = false;
+    for (const t of sec.querySelectorAll('.tile')) {
+      const vis = !q || t.dataset.name.includes(q);
+      t.classList.toggle('hidden', !vis); any = any || vis;
+    }
+    sec.classList.toggle('hidden', !any);
+  }
+}
+
+function setBusy(b, mode) {
+  S.busy = b;
+  if (mode) S.mode = mode;
+  $('cancelBtn').classList.toggle('hidden', !b);
+  $('cancelBtn').disabled = false;
+  updateButtons();
+}
+
+function updateButtons() {
+  if (!S) return;
+  const idle = !S.busy && S.ready;
+  $('installBtn').disabled = !idle || S.sel.length === 0;
+  $('uninstallBtn').disabled = !idle || S.sel.length === 0;
+  $('updateBtn').disabled = !idle;
+  $('applyBtn').disabled = !idle || S.tsel.size === 0;
+  $('refreshBtn').disabled = !idle;
+  $('installBtn').textContent = S.sel.length ? `Telepítés (${S.sel.length})` : 'Telepítés';
+  $('applyBtn').textContent = S.tsel.size ? `Beállítások alkalmazása (${S.tsel.size})` : 'Beállítások alkalmazása';
+}
+
+function setPage(p) {
+  page = p;
+  for (const b of document.querySelectorAll('nav button[data-page]')) b.classList.toggle('on', b.dataset.page === p);
+  $('appsPage').classList.toggle('hidden', p !== 'apps');
+  $('tweaksPage').classList.toggle('hidden', p !== 'tweaks');
+  $('logPage').classList.toggle('hidden', p !== 'log');
+  $('appsBar').classList.toggle('hidden', p !== 'apps');
+  $('tweaksBar').classList.toggle('hidden', p !== 'tweaks');
+  const tw = p === 'tweaks';
+  $('installBtn').classList.toggle('hidden', tw);
+  $('uninstallBtn').classList.toggle('hidden', tw);
+  $('updateBtn').classList.toggle('hidden', tw);
+  $('applyBtn').classList.toggle('hidden', !tw);
+  if (p === 'log') $('logPage').scrollTop = $('logPage').scrollHeight;
+}
+
+function runApps(mode) {
+  const items = S.sel.map((n) => S.tiles[n].item);
+  if (mode === 'uninstall' && !confirm('Biztosan eltávolítod ezeket az ügyfél gépéről?\n\n' + items.map((x) => x.Name).join('\n'))) return;
+  S.mode = mode;
+  send({ t: mode, ids: items.map((x) => x.Id) });
+  setBusy(true, mode);
+  setStatus('Parancs elküldve…', 0);
+}
+
+// ---------------- wiring ----------------
+$('loginForm').onsubmit = async (e) => {
+  e.preventDefault();
+  $('loginErr').textContent = '';
+  $('loginBtn').disabled = true;
+  const r = await api('/api/login', { username: $('user').value.trim(), password: $('pass').value });
+  $('loginBtn').disabled = false;
+  $('pass').value = '';
+  if (!r.ok) {
+    $('loginErr').textContent = r.status === 429 ? 'Túl sok hibás próbálkozás. Próbáld újra 15 perc múlva.' : 'Hibás felhasználónév vagy jelszó, vagy nincs technikusi jogosultságod.';
+    return;
+  }
+  if (ws) ws.close();
+  openSocket();
+};
+$('connectForm').onsubmit = (e) => {
+  e.preventDefault();
+  $('connectErr').textContent = '';
+  if (!ws || ws.readyState !== 1) { $('connectErr').textContent = 'Nincs kapcsolat a szerverrel. Lépj be újra.'; show('loginView'); return; }
+  $('connectBtn').disabled = true;
+  send({ t: 'connect', id: $('cid').value.replace(/\D/g, ''), password: $('cpw').value.trim() });
+};
+$('cid').oninput = () => {
+  const d = $('cid').value.replace(/\D/g, '').slice(0, 9);
+  $('cid').value = d.replace(/(\d{3})(?=\d)/g, '$1 ');
+};
+$('logoutBtn').onclick = async () => { await api('/api/logout'); if (ws) ws.close(); show('loginView'); $('user').focus(); };
+$('disconnectBtn').onclick = () => { if (confirm('Bontod a kapcsolatot az ügyféllel?')) { send({ t: 'disconnect' }); endSession(''); } };
+for (const b of document.querySelectorAll('nav button[data-page]')) b.onclick = () => setPage(b.dataset.page);
+$('search').oninput = filter;
+$('noneBtn').onclick = clearSel;
+$('allBtn').onclick = () => { for (const t of Object.values(S.tiles)) if (t.item.OemOk !== false && !t.el.classList.contains('hidden') && !S.sel.includes(t.item.Num)) S.sel.push(t.item.Num); paintApps(); updateButtons(); };
+$('packBtn').onclick = () => { S.sel = []; for (const id of S.defaultPack) { const t = Object.values(S.tiles).find((x) => x.item.Id === id && x.item.OemOk !== false); if (t) S.sel.push(t.item.Num); } paintApps(); updateButtons(); };
+$('recBtn').onclick = () => { S.tsel = new Set(S.tweaks.filter((t) => t.Recommended).map((t) => t.Id)); paintTweaks(); updateButtons(); };
+$('tnoneBtn').onclick = () => { S.tsel.clear(); paintTweaks(); updateButtons(); };
+$('refreshBtn').onclick = () => { send({ t: 'refresh' }); S.ready = false; updateButtons(); setStatus('Telepített appok ellenőrzése…', 0); };
+$('installBtn').onclick = () => runApps('install');
+$('uninstallBtn').onclick = () => runApps('uninstall');
+$('updateBtn').onclick = () => { S.mode = 'update'; send({ t: 'update' }); setBusy(true, 'update'); setStatus('Frissítés indítása…', 0); };
+$('applyBtn').onclick = () => {
+  const ids = S.tweaks.filter((t) => S.tsel.has(t.Id)).map((t) => t.Id);
+  S.mode = 'tweaks'; send({ t: 'tweaks', ids }); setBusy(true, 'tweaks'); setStatus('Beállítások alkalmazása…', 0);
+};
+$('cancelBtn').onclick = () => { send({ t: 'cancel' }); $('cancelBtn').disabled = true; setStatus('Megszakítás az aktuális lépés után…', 0); };
+window.addEventListener('beforeunload', (e) => { if (S && S.busy) { e.preventDefault(); e.returnValue = ''; } });
+
+// already signed in? (session cookie)
+fetch('/api/me').then((r) => { if (r.ok) openSocket(); else { show('loginView'); $('user').focus(); } });
+</script>
+</body>
+</html>

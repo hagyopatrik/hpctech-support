@@ -1,0 +1,8 @@
+services:
+  relay:
+    build: .
+    container_name: hpctech-support-relay
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "8790:8080"

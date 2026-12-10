@@ -1,0 +1,74 @@
+# HPC Tech Távsegítség – programtelepítés
+
+The technician installs, uninstalls and updates programs and applies system settings on a customer's PC, using an **ID and a password**, like TeamViewer QuickSupport. **The customer needs neither PowerShell nor port forwarding.**
+
+```
+ Customer PC                             support.hpctech.hu                           Technician
+ HPCTech-Tavsegitseg.exe  ──wss/443──▶   relay + web console (Docker)  ◀──https──  browser, LDAP login
+ (ID + password on screen)               NPM + Let's Encrypt
+```
+
+- **Full remote control** stays TeamViewer QuickSupport.
+- **Program installation** uses this app.
+- For on-site installs, the [hpctech-installer](https://github.com/hagyopatrik/hpctech-installer) repo is used (`irm https://installer.hpctech.hu | iex`).
+
+## Customer flow
+
+1. On hpctech.hu: **Távsegítség → Program telepítés**. This downloads `HPCTech-Tavsegitseg.exe`.
+2. The customer starts it, answers Yes at the UAC prompt, and **the ID and password appear immediately**.
+3. The customer reads them out to you. The window shows every step, and closing it ends the connection.
+
+## Technician flow
+
+1. Open https://support.hpctech.hu and sign in with your LDAP account (`LDAP_GROUP` members only).
+2. Enter the ID and password, tick the items, and press Telepítés / Eltávolítás / Frissítés / Rendszerbeállítások. The log streams back live.
+
+## Structure
+
+| Folder | Contents |
+|---|---|
+| `agent/` | Customer program (C#, .NET Framework 4.8, WPF). It runs the installer's PowerShell engine **in-process** (no console, no `powershell.exe` window). |
+| `tools/Build-Engine.ps1` | Uses the PowerShell parser to extract the `EngineSource` block from `hpctech-installer/Install-Apps.ps1` → `agent/Resources/engine.ps1`. **The installer stays the single source of truth.** |
+| `relay/` | Node relay + technician web console, LDAP login, Docker. `test.js` = 27 automated tests. |
+| `.github/workflows/build.yml` | Builds on Windows, then runs a **self-test** on a real Windows machine: XAML, engine load, app list, tweaks, relay registration. On success it publishes a GitHub Release, and `/letoltes` always serves the latest. |
+
+To rebuild the exe after changing the installer: **Actions → build → Run workflow**.
+
+## Security
+
+| Risk | Protection |
+|---|---|
+| Arbitrary code on the customer's PC | **None exists.** Only these run: install / uninstall / update programs from `apps.json`, the built-in settings, refresh, cancel. Both the relay and the customer program check this. |
+| A stranger connects | Technicians sign in through LDAP, and only `LDAP_GROUP` members get in. The session cookie is HttpOnly, Secure, SameSite=Strict and HMAC-signed. WebSocket connections also have an Origin check. |
+| Guessing | Login lockout: 10 failures / 15 minutes per IP and per user. Connect attempts are rate-limited. After 5 wrong passwords the customer program generates a new password. |
+| Hidden use | The customer window is always visible and shows every step. Closing it = end of session. One technician per customer. |
+| Interception | TLS (NPM + Let's Encrypt) on both sides. |
+
+> ⚠️ The exe is **not code-signed** yet, so SmartScreen will show "Windows protected your PC" (More info → Run anyway). Fix: a code-signing certificate (for example, Certum or Azure Trusted Signing). Once there is one, signing can go into the workflow.
+
+## Running the relay
+
+```bash
+cd relay
+cp .env.example .env      # SESSION_SECRET=$(openssl rand -hex 32)
+docker compose up -d --build
+```
+
+| Variable | Meaning |
+|---|---|
+| `SESSION_SECRET` | Session signing key (32+ characters) |
+| `LDAP_URL`, `LDAP_BASE_DN` | LDAP server (e.g. LLDAP) address and base DN |
+| `LDAP_GROUP` | Only members of this group can sign in as technicians |
+| `TRUST_PROXY` | `1` = the real IP comes from `X-Forwarded-For` (behind NPM) |
+| `DOWNLOAD_URL` | Where `/letoltes` redirects (default: latest GitHub Release) |
+
+## Protocol (JSON over WebSocket)
+
+- `/agent` (customer):
+  - `hello` → `registered {id, resume}`
+  - relay → `tech-join {password}` → agent `join-result {ok}`
+  - `tech-left`
+  - everything else the agent sends is forwarded to the paired technician
+- `/tech` (session cookie):
+  - `connect {id, password}` → `connected` / `connect-fail {reason}`
+  - commands: `install|uninstall|tweaks {ids}`, `update`, `refresh`, `cancel`, `disconnect`
