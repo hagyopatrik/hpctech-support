@@ -216,7 +216,7 @@
       <TextBlock TextWrapping="Wrap" Foreground="#B8C4C7" Margin="2,14,2,0"
                  Text="Mondja be ezt a két adatot a HPC Tech munkatársának: +36 30 174 5354"/>
       <TextBlock TextWrapping="Wrap" Foreground="#8FA3A8" FontSize="12" Margin="2,6,2,0"
-                 Text="A munkatárs csak programokat telepíthet, távolíthat el, frissíthet, és rendszerbeállításokat módosíthat. A képernyőjét nem látja. Minden lépés itt jelenik meg, és az ablak bezárásával a kapcsolat azonnal megszakad."/>
+                 Text="A munkatárs (vagy a HPC Tech AI asszisztense) csak programokat telepíthet, távolíthat el, frissíthet, rendszerbeállításokat módosíthat, gépállapotot mérhet fel és illesztőprogramot frissíthet. A képernyőjét nem látja. Minden lépés itt jelenik meg, és az ablak bezárásával a kapcsolat azonnal megszakad."/>
       <StackPanel Orientation="Horizontal" Margin="2,16,0,0">
         <Ellipse x:Name="Dot" Width="10" Height="10" Fill="#E5B567" VerticalAlignment="Center"/>
         <TextBlock x:Name="ConnText" Margin="10,0,0,0" VerticalAlignment="Center" FontWeight="SemiBold" Text="Kapcsolódás…"/>

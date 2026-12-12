@@ -103,6 +103,19 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const a3 = agent('q', id, 'bad-resume'); await sleep(300);
   ok(a3.id && a3.id !== id, 'bad resume token gets a new id');
 
+  if (process.env.SUPPORT_BOT_TOKEN) {
+    console.log('ai assistant (bot token)');
+    const bad = client('/tech', { Authorization: 'Bearer ' + 'x'.repeat(40) }); await bad.closedP; ok(bad.readyState === 3, 'wrong bot token refused');
+    const bot = client('/tech', { Authorization: 'Bearer ' + process.env.SUPPORT_BOT_TOKEN }); await bot.ready;
+    m = await bot.next(); ok(m && m.t === 'auth-ok' && m.user === 'ai-asszisztens', 'bot token accepted without cookie/origin');
+    const ab = agent('bot234'); await sleep(300);
+    let joinBy = null; ab.on('message', (d) => { const x = JSON.parse(d); if (x.t === 'tech-join') joinBy = x.by; });
+    bot.j({ t: 'connect', id: ab.id, password: 'bot234' });
+    m = await bot.next(); ok(m && m.t === 'connected', 'bot connected to agent');
+    ok(joinBy === 'ai', 'agent told the technician is the AI assistant');
+    bot.close(); ab.close();
+  }
+
   console.log('rate limit');
   let locked = false;
   for (let i = 0; i < 12; i++) { const r = await login('nobody' + (i % 2), 'x' + i); if (r.status === 429) locked = true; }

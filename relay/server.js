@@ -18,6 +18,10 @@ const LDAP_BASE_DN = process.env.LDAP_BASE_DN || '';
 const LDAP_GROUP = process.env.LDAP_GROUP || '';
 const SESSION_SECRET = process.env.SESSION_SECRET || '';
 const SESSION_HOURS = Number(process.env.SESSION_HOURS || 12);
+// Optional: lets the HPC Tech AI assistant (homelab MCP) join as a technician
+// with a bearer token instead of an LDAP login. Leave empty to disable.
+const BOT_TOKEN = process.env.SUPPORT_BOT_TOKEN || '';
+const BOT_USER = 'ai-asszisztens';
 const COOKIE_SECURE = process.env.COOKIE_SECURE !== '0';
 const DOWNLOAD_URL = process.env.DOWNLOAD_URL ||
   'https://github.com/hagyopatrik/hpctech-support/releases/latest/download/HPCTech-Tavsegitseg.exe';
@@ -79,6 +83,13 @@ function readSession(req) {
     const s = JSON.parse(Buffer.from(data, 'base64url').toString('utf8'));
     return s && s.exp > Date.now() && typeof s.u === 'string' ? s : null;
   } catch { return null; }
+}
+
+function readBotSession(req) {
+  if (BOT_TOKEN.length < 32) return null;
+  const m = /^Bearer\s+(.+)$/.exec(String(req.headers.authorization || ''));
+  if (!m || !crypto.timingSafeEqual(sha(m[1]), sha(BOT_TOKEN))) return null;
+  return { u: BOT_USER, exp: Date.now() + SESSION_HOURS * 3600 * 1000, bot: true };
 }
 
 function cookieHeader(value, maxAgeSec) {
@@ -242,8 +253,8 @@ server.on('upgrade', (req, socket, head) => {
   if (pathname === '/agent') {
     wssAgent.handleUpgrade(req, socket, head, (ws) => onAgent(ws, ip));
   } else if (pathname === '/tech') {
-    const session = readSession(req);
-    if (!session || !sameOrigin(req)) {
+    const session = readBotSession(req) || (sameOrigin(req) ? readSession(req) : null);
+    if (!session) {
       socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
       return socket.destroy();
     }
@@ -344,6 +355,7 @@ function onTech(ws, ip, session) {
   ws.on('pong', () => { ws.isAlive = true; });
   ws.ip = ip;
   ws.user = session.u;
+  ws.bot = session.bot === true;
   ws.agent = null;
   ws.connecting = false;
   const expiry = setTimeout(() => ws.close(4001, 'session expired'), Math.max(1000, session.exp - Date.now()));
@@ -366,7 +378,7 @@ function onTech(ws, ip, session) {
       if (agent.tech || agent.pending) return send(ws, { t: 'connect-fail', reason: 'busy' });
       agent.pending = ws;
       ws.connecting = true;
-      return send(agent.ws, { t: 'tech-join', password: String(m.password || '').slice(0, 64) });
+      return send(agent.ws, { t: 'tech-join', password: String(m.password || '').slice(0, 64), by: ws.bot ? 'ai' : 'tech' });
     }
 
     if (m.t === 'disconnect') {
