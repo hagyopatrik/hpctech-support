@@ -16,8 +16,13 @@ from email.utils import formataddr, formatdate, getaddresses, make_msgid, parsed
 
 ICLOUD_USER = os.environ.get("ICLOUD_USER", "")
 ICLOUD_APP_PASSWORD = os.environ.get("ICLOUD_APP_PASSWORD", "")
-MAIL_FROM = os.environ.get("MAIL_FROM", "")
-MAIL_FROM_NAME = os.environ.get("MAIL_FROM_NAME", "HPC Tech")
+# Sender identities (all are Patrik's iCloud custom-domain addresses)
+MAIL_SENDERS = {
+    "diagnosztika": (os.environ.get("MAIL_DIAG_FROM", "diagnosztika@hpctech.hu"),
+                     os.environ.get("MAIL_DIAG_NAME", "Távdiagnosztika - HPC Tech")),
+    "ertesites": (os.environ.get("MAIL_NOTIFY_FROM", "ertesites@hpctech.hu"),
+                  os.environ.get("MAIL_NOTIFY_NAME", "HPC Tech - Értesítés")),
+}
 MAIL_LOG = os.environ.get("MAIL_LOG", "/data/mail-sent.log")
 SUPPORT_RELAY_HTTP = os.environ.get("SUPPORT_RELAY_HTTP", "http://192.168.1.46:8790/")
 SMTP_HOST, SMTP_PORT = "smtp.mail.me.com", 587
@@ -29,8 +34,8 @@ LAST_REPORT: dict | None = None   # set by support_health_report
 
 
 def _mail_ready() -> str | None:
-    if not (ICLOUD_USER and ICLOUD_APP_PASSWORD and MAIL_FROM):
-        return ("Az iCloud levelezés nincs beállítva: ICLOUD_USER, ICLOUD_APP_PASSWORD és MAIL_FROM kell "
+    if not (ICLOUD_USER and ICLOUD_APP_PASSWORD):
+        return ("Az iCloud levelezés nincs beállítva: ICLOUD_USER és ICLOUD_APP_PASSWORD kell "
                 "a /opt/homelab-mcp/.env fájlba, utána a homelab-mcp konténer újraindítása.")
     return None
 
@@ -69,11 +74,11 @@ async def _render_report_pdf(report: dict, customer: str, note: str) -> bytes:
             await b.close()
 
 
-def _smtp_send(msg: EmailMessage, rcpts: list[str]) -> None:
+def _smtp_send(msg: EmailMessage, sender: str, rcpts: list[str]) -> None:
     with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=40) as s:
         s.starttls()
         s.login(ICLOUD_USER, ICLOUD_APP_PASSWORD)
-        s.send_message(msg, from_addr=MAIL_FROM, to_addrs=rcpts)
+        s.send_message(msg, from_addr=sender, to_addrs=rcpts)
 
 
 def _imap() -> imaplib.IMAP4_SSL:
@@ -108,13 +113,18 @@ def _clean_addrs(xs: list[str] | None) -> list[str]:
 @mcp.tool()
 async def mail_send(to: list[str], subject: str, body: str, cc: list[str] | None = None,
                     bcc: list[str] | None = None, attach_health_report: bool = False,
-                    report_customer: str = "", report_note: str = "", bcc_me: bool = False) -> dict:
-    """Send an email from Patrik's HPC Tech address (iCloud Mail, custom domain hpctech.hu).
+                    report_customer: str = "", report_note: str = "", bcc_me: bool = False,
+                    sender: str = "") -> dict:
+    """Send an email from Patrik's HPC Tech iCloud Mail (custom domain hpctech.hu).
+    sender: "diagnosztika" (diagnosztika@hpctech.hu, "Távdiagnosztika - HPC Tech") for anything
+    about a remote diagnosis / health report; "ertesites" (ertesites@hpctech.hu,
+    "HPC Tech - Értesítés") for everything else. Default: diagnosztika when the report is
+    attached, otherwise ertesites.
     NEVER call this without Patrik's explicit approval in the chat: first read back to him
     the recipients, the subject and the full text, and send only after he says yes.
     body: plain text. attach_health_report: attaches the PDF of the last support_health_report
     (same layout as the console's print button), with optional customer name and note.
-    bcc_me: blind copy to Patrik's own address. The mail is also saved to iCloud "Sent Messages"."""
+    bcc_me: blind copy to the sender address (lands in Patrik's iCloud inbox). The mail is also saved to iCloud "Sent Messages"."""
     if (err := _mail_ready()):
         return {"error": err}
     try:
@@ -123,16 +133,20 @@ async def mail_send(to: list[str], subject: str, body: str, cc: list[str] | None
         return {"error": str(e)}
     if not to_l:
         return {"error": "Nincs címzett."}
-    if bcc_me and MAIL_FROM not in bcc_l:
-        bcc_l.append(MAIL_FROM)
+    kind = (sender or ("diagnosztika" if attach_health_report else "ertesites")).strip().lower()
+    if kind not in MAIL_SENDERS:
+        return {"error": f"Ismeretlen feladó: {sender} (diagnosztika vagy ertesites)"}
+    from_addr, from_name = MAIL_SENDERS[kind]
+    if bcc_me and from_addr not in bcc_l:
+        bcc_l.append(from_addr)
     msg = EmailMessage()
-    msg["From"] = formataddr((MAIL_FROM_NAME, MAIL_FROM))
+    msg["From"] = formataddr((from_name, from_addr))
     msg["To"] = ", ".join(to_l)
     if cc_l:
         msg["Cc"] = ", ".join(cc_l)
     msg["Subject"] = subject
     msg["Date"] = formatdate(localtime=True)
-    msg["Message-ID"] = make_msgid(domain=MAIL_FROM.split("@")[-1])
+    msg["Message-ID"] = make_msgid(domain=from_addr.split("@")[-1])
     msg.set_content(body)
     attached = None
     if attach_health_report:
@@ -146,7 +160,7 @@ async def mail_send(to: list[str], subject: str, body: str, cc: list[str] | None
         attached = f"HPC-Tech Gepallapot {pc} {datetime.now().strftime('%Y-%m-%d')}.pdf"
         msg.add_attachment(pdf, maintype="application", subtype="pdf", filename=attached)
     try:
-        await asyncio.to_thread(_smtp_send, msg, to_l + cc_l + bcc_l)
+        await asyncio.to_thread(_smtp_send, msg, from_addr, to_l + cc_l + bcc_l)
     except smtplib.SMTPAuthenticationError:
         return {"error": "Az iCloud elutasította a bejelentkezést (ellenőrizd az ICLOUD_USER-t és az alkalmazásspecifikus jelszót)."}
     except Exception as e:
@@ -154,11 +168,11 @@ async def mail_send(to: list[str], subject: str, body: str, cc: list[str] | None
     saved = await asyncio.to_thread(_imap_append_sent, msg.as_bytes())
     try:
         with open(MAIL_LOG, "a", encoding="utf-8") as f:
-            f.write(_mjson.dumps({"at": datetime.now(timezone.utc).isoformat(), "to": to_l, "cc": cc_l, "bcc": bcc_l,
+            f.write(_mjson.dumps({"at": datetime.now(timezone.utc).isoformat(), "from": from_addr, "to": to_l, "cc": cc_l, "bcc": bcc_l,
                                   "subject": subject, "attachment": attached}, ensure_ascii=False) + "\n")
     except Exception:
         pass
-    return {"sent": True, "from": MAIL_FROM, "to": to_l, "cc": cc_l, "bcc": bcc_l, "attachment": attached,
+    return {"sent": True, "from": formataddr((from_name, from_addr)), "to": to_l, "cc": cc_l, "bcc": bcc_l, "attachment": attached,
             "saved_to_sent": saved}
 
 

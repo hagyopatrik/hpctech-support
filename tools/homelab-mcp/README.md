@@ -13,7 +13,7 @@ The image needs `websockets>=13`.
 ## iCloud Mail (`mail_tools.py`)
 
 `mail_send`, `mail_list`, `mail_read`, `mail_folders`, appended after `support_tools.py`.
-Env: `ICLOUD_USER` (Apple ID e-mail), `ICLOUD_APP_PASSWORD` (app-specific password),
-`MAIL_FROM` (hpctech.hu sender), optional `MAIL_FROM_NAME`, `SUPPORT_RELAY_HTTP`.
+Env: `ICLOUD_USER` (Apple ID e-mail), `ICLOUD_APP_PASSWORD` (app-specific password). Senders: diagnosztika@ ("Távdiagnosztika - HPC Tech") for diagnosis mail, ertesites@ ("HPC Tech - Értesítés") otherwise (`MAIL_DIAG_*`, `MAIL_NOTIFY_*` override),
+optional `SUPPORT_RELAY_HTTP`.
 The image needs Playwright + Chromium for the report PDF (`PLAYWRIGHT_BROWSERS_PATH=/ms-playwright`).
 Sent mails are logged to `/data/mail-sent.log` and appended to iCloud "Sent Messages".
