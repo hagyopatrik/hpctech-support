@@ -4,5 +4,7 @@ services:
     container_name: hpctech-support-relay
     restart: unless-stopped
     env_file: .env
+    volumes:
+      - ./data:/data
     ports:
       - "8790:8080"

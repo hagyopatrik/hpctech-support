@@ -117,6 +117,7 @@
     input.big { font-size: 22px !important; }
 
     #session { grid-template-columns: 1fr; grid-template-rows: auto 1fr; height: calc(100dvh - 56px); }
+    #historyView { height: calc(100dvh - 56px); }
     nav { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 2px 4px; padding: 6px 10px; border-right: 0; border-bottom: 1px solid var(--line); }
     nav button { white-space: nowrap; padding: 8px 9px; flex: none; }
     nav button[data-short] { font-size: 0; }
@@ -171,6 +172,14 @@
   .ccard { background: #183A33; border: 1px solid var(--mint); border-radius: 10px; padding: 12px 14px; margin-top: 14px; }
   .ccard b { color: var(--mint); font-size: 18px; }
   .ccard .v { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  #historyView { height: calc(100vh - 72px); display: flex; flex-direction: column; }
+  #historyView:not(.hidden) { display: flex; }
+  .hcard { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 8px; }
+  .hcard .top { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .hcard .top b { font-weight: 600; }
+  .hcard .v { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .hcard .acts { font-size: 13px; margin-top: 6px; }
+  .tag.ai { color: #C9A7FF; border-color: #4A3A6A; }
   .notes { margin-top: 14px; }
   .notes div { font-size: 13px; color: var(--amber); margin-bottom: 4px; }
 
@@ -243,6 +252,16 @@
 </section>
 
 <!-- 2. connect to a customer -->
+<section class="hidden" id="historyView">
+  <div class="toolbar">
+    <button class="btn" id="histBack">← Vissza</button>
+    <span style="color:var(--muted)" id="histInfo"></span>
+    <div class="spacer"></div>
+    <button class="btn" id="histCsv">CSV export</button>
+  </div>
+  <div class="page" id="histBody"></div>
+</section>
+
 <section class="center hidden" id="connectView">
   <form class="card" id="connectForm" autocomplete="off">
     <h1>Csatlakozás ügyfélhez</h1>
@@ -253,6 +272,7 @@
     <input type="text" id="cpw" class="big" placeholder="••••••" required spellcheck="false">
     <button class="btn primary wide" type="submit" id="connectBtn">Csatlakozás</button>
     <div class="err" id="connectErr"></div>
+    <button class="btn wide" type="button" id="historyBtn" style="margin-top:8px">Előzmények (munkanapló)</button>
     <button class="btn wide" type="button" id="logoutBtn" style="margin-top:8px">Kijelentkezés</button>
   </form>
 </section>
@@ -344,7 +364,7 @@ function statusView(st, mode) {
 }
 
 function show(view) {
-  for (const v of ['loginView', 'connectView', 'session']) $(v).classList.toggle('hidden', v !== view);
+  for (const v of ['loginView', 'connectView', 'session', 'historyView']) $(v).classList.toggle('hidden', v !== view);
   $('pcInfo').classList.toggle('hidden', view !== 'session');
 }
 
@@ -980,6 +1000,59 @@ function renderCleanup(m) {
   box.appendChild(c);
 }
 
+// ---------------- history (munkanapló) ----------------
+const CMD_HU = { install: 'Telepítés', uninstall: 'Eltávolítás', update: 'Összes frissítése', tweaks: 'Rendszerbeállítások', health: 'Gépállapot-felmérés',
+  drivers: 'Driverkeresés', driverinstall: 'Drivertelepítés', startup: 'Indulópult lista', startupoff: 'Automatikus indulás ki', startupon: 'Automatikus indulás be', cleanup: 'Takarítás', cancel: 'Megszakítás' };
+let HIST = [];
+function histActs(h) {
+  const parts = [];
+  for (const c of h.cmds || []) {
+    if (c.t === 'startup' || c.t === 'cancel') continue;
+    let t = CMD_HU[c.t] || c.t;
+    if (c.ids && c.ids.length) t += ': ' + c.ids.map((x) => String(x).split('|').pop()).join(', ') + (c.n > c.ids.length ? ` +${c.n - c.ids.length}` : '');
+    parts.push(t);
+  }
+  if (h.health) parts.push(`állapot: ${h.health.bad} súlyos, ${h.health.warn} figyelmeztetés`);
+  if (h.cleanupMB) parts.push(`${(h.cleanupMB / 1024).toFixed(1)} GB felszabadítva`);
+  return parts;
+}
+function fmtDate(iso) { const d = new Date(iso); return d.toLocaleDateString('hu-HU') + ' ' + d.toTimeString().slice(0, 5); }
+async function openHistory() {
+  show('historyView');
+  $('histBody').textContent = ''; $('histInfo').textContent = 'Betöltés…';
+  let data = {};
+  const r = await fetch('/api/sessions?limit=500', { cache: 'no-store' });
+  if (r.status === 401) { show('loginView'); return; }
+  try { data = await r.json(); } catch {}
+  HIST = data.sessions || [];
+  $('histInfo').textContent = `${HIST.length} munkamenet · összesen ${HIST.reduce((a, h) => a + (h.minutes || 0), 0)} perc`;
+  if (!HIST.length) { $('histBody').appendChild(el('div', 'hempty', 'Még nincs rögzített munkamenet.')); return; }
+  for (const h of HIST) {
+    const c = el('div', 'hcard');
+    const top = el('div', 'top');
+    const left = el('div'); left.appendChild(el('b', '', [h.pc, [h.manufacturer, h.model].filter(Boolean).join(' ')].filter(Boolean).join(' · ')));
+    if (h.ai) left.appendChild(el('span', 'tag ai', 'AI asszisztens'));
+    top.append(left, el('span', '', `${fmtDate(h.start)} · ${h.minutes} perc`));
+    c.appendChild(top);
+    c.appendChild(el('div', 'v', [h.os, 'technikus: ' + (h.ai ? 'AI asszisztens' : h.tech), 'azonosító: ' + h.id].filter(Boolean).join(' · ')));
+    const acts = histActs(h);
+    c.appendChild(el('div', 'acts', acts.length ? acts.join(' · ') : 'Csak csatlakozás, művelet nélkül'));
+    const fails = (h.results || []).reduce((a, x) => a + (x.failed || 0), 0);
+    if (fails) c.appendChild(el('div', 'v', `⚠ ${fails} sikertelen tétel`));
+    $('histBody').appendChild(c);
+  }
+}
+function exportCsv() {
+  const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  const rows = [['Dátum', 'Perc', 'Gép', 'Gyártó', 'Modell', 'Windows', 'Technikus', 'Műveletek', 'Sikertelen tételek'].map(q).join(';')];
+  for (const h of HIST) rows.push([fmtDate(h.start), h.minutes, h.pc, h.manufacturer, h.model, h.os, h.ai ? 'AI asszisztens' : h.tech,
+    histActs(h).join(' | '), (h.results || []).reduce((a, x) => a + (x.failed || 0), 0)].map(q).join(';'));
+  const blob = new Blob(['\ufeff' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = `HPC-Tech_munkanaplo_${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
 // ---------------- health report ----------------
 const LEVEL_ORDER = { bad: 0, warn: 1, info: 2, ok: 3 };
 function healthSections(items) {
@@ -1130,6 +1203,9 @@ $('cid').oninput = () => {
   const d = $('cid').value.replace(/\D/g, '').slice(0, 9);
   $('cid').value = d.replace(/(\d{3})(?=\d)/g, '$1 ');
 };
+$('historyBtn').onclick = openHistory;
+$('histBack').onclick = () => { show('connectView'); };
+$('histCsv').onclick = exportCsv;
 $('logoutBtn').onclick = async () => { await api('/api/logout'); if (ws) ws.close(); show('loginView'); $('user').focus(); };
 $('disconnectBtn').onclick = () => { if (confirm('Bontod a kapcsolatot az ügyféllel?')) { send({ t: 'disconnect' }); endSession(''); } };
 for (const b of document.querySelectorAll('nav button[data-page]')) b.onclick = () => setPage(b.dataset.page);
