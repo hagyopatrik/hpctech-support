@@ -41,6 +41,8 @@ namespace HpcTech.Support
         readonly StreamWriter logWriter;
 
         string id, password;
+        readonly Uri relayUri;
+        readonly Image qrImage;
         bool techOn;
         int fails;
         Hashtable info, lastReady;
@@ -60,6 +62,8 @@ namespace HpcTech.Support
             ui = Window.Dispatcher;
             idText = (TextBlock)Window.FindName("IdText");
             pwText = (TextBlock)Window.FindName("PwText");
+            qrImage = Window.FindName("QrImage") as Image;
+            relayUri = opt.Relay;
             connText = (TextBlock)Window.FindName("ConnText");
             statusText = (TextBlock)Window.FindName("StatusText");
             dot = (Ellipse)Window.FindName("Dot");
@@ -128,6 +132,7 @@ namespace HpcTech.Support
                     relay.ResumeId = id;
                     relay.Resume = Str(m, "resume");
                     idText.Text = id.Length == 9 ? $"{id.Substring(0, 3)} {id.Substring(3, 3)} {id.Substring(6, 3)}" : id;
+                    UpdateQr();
                     SetConn(Muted, "Várakozás a munkatársra");
                     return;
 
@@ -162,6 +167,7 @@ namespace HpcTech.Support
                             fails = 0;
                             password = NewPassword();
                             pwText.Text = password;
+                            UpdateQr();
                             Log("Túl sok hibás próbálkozás – új jelszó készült.", "Yellow");
                         }
                     }
@@ -239,6 +245,32 @@ namespace HpcTech.Support
                     engine.Start("Job-DriverInstall", "driverinstall", s => s["JobIds"] = ids);
                     break;
             }
+        }
+
+        // QR code for the technician's phone: opens the console and connects after login.
+        // ID and password travel in the URL fragment (#...), which browsers never send to the server.
+        void UpdateQr()
+        {
+            if (qrImage == null || string.IsNullOrEmpty(id) || string.IsNullOrEmpty(password)) return;
+            try
+            {
+                string scheme = relayUri.Scheme == "ws" ? "http" : "https";
+                string host = relayUri.IsDefaultPort ? relayUri.Host : relayUri.Host + ":" + relayUri.Port;
+                bool[,] m = QrCode.Encode($"{scheme}://{host}/#c={id}.{password}");
+                int n = m.GetLength(0);
+                const int q = 2;
+                var dark = new GeometryGroup { FillRule = FillRule.Nonzero };
+                for (int y = 0; y < n; y++)
+                    for (int x = 0; x < n; x++)
+                        if (m[y, x]) dark.Children.Add(new RectangleGeometry(new Rect(x + q, y + q, 1, 1)));
+                var dg = new DrawingGroup();
+                dg.Children.Add(new GeometryDrawing(Brushes.White, null, new RectangleGeometry(new Rect(0, 0, n + 2 * q, n + 2 * q))));
+                dg.Children.Add(new GeometryDrawing(Brushes.Black, null, dark));
+                var img = new DrawingImage(dg);
+                img.Freeze();
+                qrImage.Source = img;
+            }
+            catch { qrImage.Source = null; }
         }
 
         bool techAi;

@@ -56,9 +56,115 @@ function Get-AgentCatalog {
     return @{ Flat = $flat; DefaultPack = @($data.defaultPack) }
 }
 
+# ---------------- Installed-app detection (agent side) ----------------
+# winget export alone misses many apps (installed by their own setup / MSI /
+# OEM image, per-user installs of the signed-in user while we run elevated,
+# Store apps) and Chocolatey folder names are not winget ids. Combine:
+#   1. winget export + Chocolatey lib (engine's Get-InstalledIds), choco ids mapped via the catalog
+#   2. Programs and Features entries of the machine AND of every user hive (HKU\S-1-5-21-*)
+#   3. Store (Appx) packages for all users
+# and report catalog ids only.
+$script:AppxMap = @{
+    'Spotify.Spotify'             = 'SpotifyAB.SpotifyMusic'
+    'Microsoft.Teams'             = 'MSTeams'
+    'Microsoft.VisualStudioCode'  = 'Microsoft.VisualStudioCode'
+    'Microsoft.Office'            = 'Microsoft.Office.Desktop'
+    'Adobe.Acrobat.Reader.64-bit' = 'AdobeAcrobatReaderCoreApp'
+    'VideoLAN.VLC'                = 'VideoLAN.VLC'
+    'Notepad++.Notepad++'         = 'NotepadPlusPlus'
+    'Python.Python.3.13'          = 'PythonSoftwareFoundation.Python.3.13'
+    'Discord.Discord'             = 'Discord'
+    'Mozilla.Firefox'             = 'Mozilla.Firefox'
+}
+
+function Get-AllArpNames {
+    $roots = New-Object System.Collections.ArrayList
+    [void]$roots.Add('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall')
+    [void]$roots.Add('HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall')
+    [void]$roots.Add('HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall')
+    try {
+        foreach ($h in @(Get-ChildItem -LiteralPath 'Registry::HKEY_USERS' -ErrorAction Stop | Where-Object { $_.PSChildName -match '^S-1-5-21-[\d-]+$' })) {
+            [void]$roots.Add("Registry::HKEY_USERS\$($h.PSChildName)\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall")
+            [void]$roots.Add("Registry::HKEY_USERS\$($h.PSChildName)\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall")
+        }
+    } catch {}
+    $names = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($root in $roots) {
+        if (-not (Test-Path -LiteralPath $root)) { continue }
+        foreach ($key in @(Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue)) {
+            try { $dn = (Get-ItemProperty -LiteralPath $key.PSPath -Name DisplayName -ErrorAction Stop).DisplayName } catch { continue }
+            if ($dn) { [void]$names.Add("$dn".Trim()) }
+        }
+    }
+    return $names
+}
+
+# Overrides the engine's Get-ArpEntries (used by the silent uninstall): also looks in
+# the hives of signed-in users, so per-user installs of the customer are found even
+# though the agent runs elevated (possibly as another admin account).
+function Get-ArpEntries([string]$Pattern) {
+    if (-not $Pattern) { return @() }
+    $roots = @(
+        'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall',
+        'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall',
+        'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'
+    )
+    try {
+        $roots += @(Get-ChildItem -LiteralPath 'Registry::HKEY_USERS' -ErrorAction Stop |
+                    Where-Object { $_.PSChildName -match '^S-1-5-21-[\d-]+$' } |
+                    ForEach-Object { "Registry::HKEY_USERS\$($_.PSChildName)\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall" })
+    } catch {}
+    $found = @(); $seen = @{}
+    foreach ($root in $roots) {
+        if (-not (Test-Path -LiteralPath $root)) { continue }
+        foreach ($key in (Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue)) {
+            $p = Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction SilentlyContinue
+            if (-not $p -or -not $p.DisplayName) { continue }
+            if ($p.SystemComponent -eq 1 -or $p.ParentKeyName) { continue }
+            if (-not $p.UninstallString -and -not $p.QuietUninstallString) { continue }
+            if ($p.DisplayName -notlike $Pattern) { continue }
+            $sig = "$($p.DisplayName)|$($p.UninstallString)"
+            if ($seen.ContainsKey($sig)) { continue }
+            $seen[$sig] = $true
+            $found += $p
+        }
+    }
+    return $found
+}
+
+function Get-InstalledIdsEx {
+    $found = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    $raw = @()
+    try { $raw = @(Get-InstalledIds) } catch {}
+    $rawSet = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($r in $raw) { if ($r) { [void]$rawSet.Add("$r") } }
+    $arp = $null
+    try { $arp = Get-AllArpNames } catch {}
+    $appx = @()
+    try { $appx = @(Get-AppxPackage -AllUsers -ErrorAction Stop | ForEach-Object { "$($_.Name)" }) } catch {
+        try { $appx = @(Get-AppxPackage -ErrorAction Stop | ForEach-Object { "$($_.Name)" }) } catch {}
+    }
+    $catalog = @($sync.Flat)
+    foreach ($it in $catalog) {
+        $id = "$($it.Id)"
+        $hit = $rawSet.Contains($id) -or ($it.Choco -and $rawSet.Contains("$($it.Choco)"))
+        if (-not $hit -and $it.Arp -and $arp) {
+            foreach ($n in $arp) { if ($n -like "$($it.Arp)") { $hit = $true; break } }
+        }
+        if (-not $hit -and $script:AppxMap.ContainsKey($id)) {
+            $pat = $script:AppxMap[$id]
+            foreach ($a in $appx) { if ($a -like "$pat*") { $hit = $true; break } }
+        }
+        if ($hit) { [void]$found.Add($id) }
+    }
+    # keep non-catalog winget ids too (harmless; the console only marks catalog apps)
+    foreach ($r in $rawSet) { [void]$found.Add($r) }
+    return ,(@($found))
+}
+
 function Send-Ready {
-    Write-Out 'Detecting installed apps...' 'Cyan'
-    $ids = Get-InstalledIds
+    Write-Out 'Telepített programok felismerése...' 'Cyan'
+    $ids = Get-InstalledIdsEx
     Send-UI @{ T = 'ready'; Version = "$($script:WingetVersion)"; Installed = @($ids) }
 }
 
@@ -1006,12 +1112,14 @@ function Job-Cleanup {
 function Job-SelfTest {
     $catalog = Get-AgentCatalog
     $sync.Flat = $catalog.Flat
-    $missing = @('Install-App', 'Uninstall-App', 'Update-All', 'Get-Tweaks', 'Invoke-Tweak', 'Initialize-Winget', 'Get-InstalledIds',
+    $missing = @('Install-App', 'Uninstall-App', 'Update-All', 'Get-Tweaks', 'Invoke-Tweak', 'Initialize-Winget', 'Get-InstalledIds', 'Get-InstalledIdsEx',
                  'Invoke-SilentArpUninstall', 'Test-OemMatch', 'New-RestorePoint', 'Get-HealthReport',
                  'Job-DriverScan', 'Job-DriverInstall', 'Job-StartupList', 'Job-StartupOff', 'Job-StartupOn', 'Job-Cleanup', 'Get-WuDriverUpdates', 'Get-DellUpdates', 'Get-LenovoUpdates', 'Get-HpUpdates') | Where-Object { -not (Get-Command $_ -ErrorAction SilentlyContinue) }
     $health = 0
     try { $script:HPending = @(); $hr = Get-HealthReport -Quick; if ($hr) { $health = @($hr.Items).Count } } catch { Write-Out "health: $($_.Exception.Message)" 'Red' }
+    $detected = -1
+    try { $detected = @(Get-InstalledIdsEx).Count } catch { Write-Out "detect: $($_.Exception.Message)" 'Red' }
     $startup = -1
     try { $startup = @(Get-StartupItems).Count } catch { Write-Out "startup: $($_.Exception.Message)" 'Red' }
-    Send-UI @{ T = 'selftest'; Apps = $catalog.Flat.Count; Tweaks = @(Get-Tweaks).Count; Health = $health; Startup = $startup; Missing = @($missing) }
+    Send-UI @{ T = 'selftest'; Apps = $catalog.Flat.Count; Tweaks = @(Get-Tweaks).Count; Health = $health; Startup = $startup; Detected = $detected; Missing = @($missing) }
 }

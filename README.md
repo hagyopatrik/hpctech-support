@@ -41,6 +41,14 @@ The scan changes no drivers; only the ticked items are installed.
 
 Safety: BIOS / firmware items install last, are skipped when a laptop runs on battery, and BitLocker is suspended for one reboot before a BIOS update. The console asks for confirmation and warns when BIOS / firmware is selected. Other manufacturers (Asus, Acer, MSI…) get the Windows Update list only.
 
+## QR code sign-in
+
+The customer window shows a QR code next to the ID and password. Scanning it with the technician's phone opens `https://support.hpctech.hu/#c=<id>.<password>`: the console removes the fragment from the address bar immediately and, after the LDAP sign-in, connects automatically. The fragment is never sent to the server, so ID and password do not appear in any log. The encoder is built in (`agent/QrCode.cs`, byte mode, level M, versions 1–10), so the agent stays a single exe.
+
+## Installed-app detection
+
+The agent combines several sources, because `winget export` alone misses many apps: winget export + Chocolatey (choco ids mapped to catalog ids), *Programs and Features* of the machine **and of every signed-in user's hive** (`HKU\S-1-5-21-*`, needed because the agent runs elevated, possibly as another admin), and Store (Appx) packages for all users, matched against the catalog's `arp` patterns. The silent uninstall uses the same per-user lookup.
+
 ## Session history (Előzmények / munkanapló)
 
 Every finished technician session (browser or AI assistant) is appended to `relay/data/sessions.jsonl`: PC, manufacturer / model / Windows, technician, start, minutes, commands with their items, results (ok / failed), health counts and MB freed. The console's **Előzmények** page (on the connect screen) lists them and exports CSV for invoicing. `GET /api/sessions` needs the login cookie. The file keeps the last 2000 sessions.

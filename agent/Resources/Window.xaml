@@ -204,7 +204,15 @@
 
     <StackPanel Grid.Row="1" Margin="24,20,24,0">
       <Border Background="#16242A" BorderBrush="#243940" BorderThickness="1" CornerRadius="12" Padding="22,18">
-        <StackPanel>
+        <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
+          <Border Background="White" CornerRadius="6" Padding="4" HorizontalAlignment="Center">
+            <Image x:Name="QrImage" Width="124" Height="124" RenderOptions.EdgeMode="Aliased" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+          </Border>
+          <TextBlock Text="munkatársnak:&#10;telefonos beolvasás" Foreground="#8FA3A8" FontSize="10" TextAlignment="Center" Margin="0,5,0,0"/>
+        </StackPanel>
+        <StackPanel Grid.Column="0">
           <TextBlock Text="AZ ÖN AZONOSÍTÓJA" Foreground="#8FA3A8" FontSize="11"/>
           <TextBlock x:Name="IdText" Text="…" Foreground="#5FD4A3" FontSize="36" FontWeight="SemiBold"
                      FontFamily="Cascadia Mono, Consolas" Margin="0,2,0,12"/>
@@ -212,9 +220,10 @@
           <TextBlock x:Name="PwText" Text="…" Foreground="#E8EEEF" FontSize="28" FontWeight="SemiBold"
                      FontFamily="Cascadia Mono, Consolas" Margin="0,2,0,0"/>
         </StackPanel>
+        </Grid>
       </Border>
       <TextBlock TextWrapping="Wrap" Foreground="#B8C4C7" Margin="2,14,2,0"
-                 Text="Mondja be ezt a két adatot a HPC Tech munkatársának: +36 30 174 5354"/>
+                 Text="Mondja be ezt a két adatot a HPC Tech munkatársának (+36 30 174 5354). Ha a munkatárs Önnél van, a QR-kódot is beolvashatja a telefonjával."/>
       <TextBlock TextWrapping="Wrap" Foreground="#8FA3A8" FontSize="12" Margin="2,6,2,0"
                  Text="A munkatárs (vagy a HPC Tech AI asszisztense) csak programokat telepíthet, távolíthat el, frissíthet, rendszerbeállításokat módosíthat, gépállapotot mérhet fel és illesztőprogramot frissíthet. A képernyőjét nem látja. Minden lépés itt jelenik meg, és az ablak bezárásával a kapcsolat azonnal megszakad."/>
       <StackPanel Orientation="Horizontal" Margin="2,16,0,0">

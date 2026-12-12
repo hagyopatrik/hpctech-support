@@ -193,7 +193,8 @@ CONNECT_FAIL = {
 @mcp.tool()
 async def support_connect(customer_id: str, password: str) -> dict:
     """Connect to a HPC Tech Távsegítség customer PC with the 9-digit ID and the password
-    shown in the customer's window (the customer reads them out to Patrik). Replaces any
+    shown in the customer's window (the customer reads them out to Patrik). customer_id may
+    also be the QR link from that window (https://…/#c=<id>.<password>); then password is ignored. Replaces any
     previous session. The customer's window shows that the HPC Tech AI assistant joined.
     Returns the PC's manufacturer/model/Windows and how many catalog apps are installed."""
     global SUPPORT
@@ -203,6 +204,9 @@ async def support_connect(customer_id: str, password: str) -> dict:
         await SUPPORT.close()
     s = SupportSession()
     SUPPORT = s
+    qr = re.search(r"#c=(\d{9})\.([A-Za-z0-9]{3,32})", customer_id)   # pasted QR link from the customer's window
+    if qr:
+        customer_id, password = qr.group(1), qr.group(2)
     s.customer_id = re.sub(r"\D", "", customer_id)
     try:
         s.ws = await websockets.connect(SUPPORT_RELAY_WS, additional_headers={"Authorization": f"Bearer {SUPPORT_BOT_TOKEN}"},

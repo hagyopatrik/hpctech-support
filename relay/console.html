@@ -112,7 +112,7 @@
     header .pc { font-size: 11px; min-width: 0; max-width: 55vw; }
     header .pc b, header .pc span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .center { min-height: calc(100dvh - 56px); padding: 16px; align-items: start; }
-    .card { padding: 22px 18px; }
+    .card { padding: 22px 18px; width: 100%; max-width: 440px; box-sizing: border-box; }
     input[type=text], input[type=password], textarea { font-size: 16px !important; }  /* no iOS zoom */
     input.big { font-size: 22px !important; }
 
@@ -397,6 +397,7 @@ function handle(m) {
       me = m.user || '';
       $('loginErr').textContent = '';
       show('connectView'); $('cid').focus();
+      qrAutoConnect();
       return;
     case 'connected':
       $('connectBtn').disabled = false;
@@ -1236,6 +1237,30 @@ $('drvRecBtn').onclick = () => { S.drv.sel = new Set(S.drv.items.filter((x) => x
 $('drvNoneBtn').onclick = () => { S.drv.sel.clear(); paintDrivers(); updateButtons(); };
 $('cancelBtn').onclick = () => { send({ t: 'cancel' }); $('cancelBtn').disabled = true; setStatus('Megszakítás az aktuális lépés után…', 0); };
 window.addEventListener('beforeunload', (e) => { if (S && S.busy) { e.preventDefault(); e.returnValue = ''; } });
+
+// ---------------- QR code from the customer's window ----------------
+// The agent shows a QR code with https://<relay>/#c=<id>.<password>. The fragment
+// never reaches the server; it is removed from the address bar right away and used
+// once, after sign-in, to connect automatically.
+let QR_PENDING = null;
+(() => {
+  const m = /^#c=(\d{9})\.([A-Za-z0-9]{3,32})$/.exec(location.hash || '');
+  if (!m) return;
+  QR_PENDING = { id: m[1], pw: m[2] };
+  history.replaceState(null, '', location.pathname + location.search);
+  const note = el('div', 'banner', `QR-kód beolvasva (${m[1].replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3')}). Belépés után automatikusan csatlakozom.`);
+  note.style.margin = '0 0 14px';
+  const form = document.querySelector('#loginView form');
+  if (form) form.insertBefore(note, form.firstChild);
+})();
+function qrAutoConnect() {
+  if (!QR_PENDING || S) return;
+  const p = QR_PENDING; QR_PENDING = null;
+  document.querySelectorAll('#loginView .banner').forEach((b) => b.remove());
+  $('cid').value = p.id.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3');
+  $('cpw').value = p.pw;
+  $('connectForm').requestSubmit();
+}
 
 // already signed in? (session cookie)
 fetch('/api/me').then((r) => { if (r.ok) openSocket(); else { show('loginView'); $('user').focus(); } });
