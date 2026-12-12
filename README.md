@@ -30,7 +30,7 @@
 - [AI assistant (homelab MCP)](#ai-assistant-homelab-mcp)
 - [Security](#security) · [Privacy](#privacy)
 - [Repository layout](#repository-layout) · [Running the relay](#running-the-relay) · [Protocol](#protocol)
-- [Code signing policy](#code-signing-policy) · [License](#license)
+- [Code signing](#code-signing) · [License](#license)
 
 ## Features
 
@@ -205,7 +205,7 @@ Every finished technician session (browser or AI assistant) is appended to `rela
 | Credentials in links | The QR code's ID and password live in the URL fragment, which browsers never send to the server. The console strips it from the address bar right away. |
 | Interception | TLS (NPM + Let's Encrypt) on both sides. |
 
-> ⚠️ The exe is **not code-signed yet**, so SmartScreen shows "Windows protected your PC" (More info → Run anyway). Signing is planned through the SignPath Foundation (see the [code signing policy](#code-signing-policy)).
+> ⚠️ The exe is **not code-signed yet**, so SmartScreen shows "Windows protected your PC" (More info → Run anyway). See [code signing](#code-signing).
 
 ## Privacy
 
@@ -267,13 +267,13 @@ JSON over WebSocket.
   - `connect {id, password}` → `connected` / `connect-fail {reason}`
   - commands: `install|uninstall|tweaks|driverinstall|startupoff|startupon {ids}`, `update`, `refresh`, `health`, `drivers`, `startup`, `cleanup`, `cancel`, `disconnect`
 
-## Code signing policy
+## Code signing
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+The released exe is currently **unsigned**. When a code-signing certificate is in place, signing will be added to the GitHub Actions workflow with this policy:
 
-- **Committers and reviewers:** members of the [HPC Tech](https://github.com/hagyopatrik) GitHub account
-- **Approvers:** the repository owner approves every signing request
 - Only builds made by this repository's GitHub Actions workflow, from the `main` branch, are signed. Code from hpctech-installer is pulled in at build time.
+- **Committers and reviewers:** members of the [HPC Tech](https://github.com/hagyopatrik) GitHub account.
+- **Approvers:** the repository owner approves every release.
 
 ## License
 
