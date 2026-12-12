@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 
-namespace HpcTechSupport
+namespace HpcTech.Support
 {
     /// <summary>
     /// Minimal QR code encoder (byte mode, error correction level M, versions 1-10),
