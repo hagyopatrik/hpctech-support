@@ -6,7 +6,7 @@
 import json as _json
 import websockets
 
-SUPPORT_RELAY_WS = os.environ.get("SUPPORT_RELAY_WS", "ws://192.168.1.46:8790/tech")
+SUPPORT_RELAY_WS = os.environ.get("SUPPORT_RELAY_WS", "")
 SUPPORT_BOT_TOKEN = os.environ.get("SUPPORT_BOT_TOKEN", "")
 
 
@@ -29,6 +29,8 @@ class SupportSession:
         self.finished = asyncio.Event()
         self.health: dict | None = None
         self.drivers: dict | None = None
+        self.startup: list | None = None
+        self.cleanup: dict | None = None
         self.errors: list[str] = []
         self.events: asyncio.Queue = asyncio.Queue()
 
@@ -79,6 +81,10 @@ class SupportSession:
                     self.finished.set()
                 elif T == "health":
                     self.health = m.get("Report")
+                elif T == "startup":
+                    self.startup = m.get("Items") or []
+                elif T == "cleanup":
+                    self.cleanup = {k: m.get(k) for k in ("FreedMB", "FreeGB", "Details")}
                 elif T == "drivers":
                     self.drivers = {"items": m.get("Items") or [], "notes": m.get("Notes") or []}
                 elif T in ("error", "fatal"):
@@ -191,8 +197,8 @@ async def support_connect(customer_id: str, password: str) -> dict:
     previous session. The customer's window shows that the HPC Tech AI assistant joined.
     Returns the PC's manufacturer/model/Windows and how many catalog apps are installed."""
     global SUPPORT
-    if len(SUPPORT_BOT_TOKEN) < 32:
-        return {"error": "SUPPORT_BOT_TOKEN nincs beállítva a homelab MCP-ben."}
+    if len(SUPPORT_BOT_TOKEN) < 32 or not SUPPORT_RELAY_WS:
+        return {"error": "SUPPORT_BOT_TOKEN / SUPPORT_RELAY_WS nincs beállítva a homelab MCP-ben."}
     if SUPPORT:
         await SUPPORT.close()
     s = SupportSession()
@@ -367,6 +373,51 @@ async def support_driver_install(keys: list[str], wait_seconds: int = 240) -> di
     if bad:
         return {"error": "Ismeretlen kulcs (előbb support_driver_scan): " + ", ".join(bad)}
     return await _run_and_wait(s, {"t": "driverinstall", "ids": keys}, wait_seconds)
+
+
+@mcp.tool()
+async def support_startup_list() -> dict:
+    """List the programs that start automatically with Windows on the customer PC (name,
+    publisher, scope, command, enabled). Read-only. Many enabled items slow down boot."""
+    s = _need()
+    s.startup = None
+    await _start_job(s, {"t": "startup"})
+    await _wait_finished(s, 90)
+    if s.startup is None:
+        return {"error": "A lista nem érkezett meg.", **_job_summary(s)}
+    return {"items": s.startup, "enabled": sum(1 for i in s.startup if i.get("Enabled"))}
+
+
+@mcp.tool()
+async def support_startup_set(keys: list[str], enabled: bool) -> dict:
+    """Turn automatic startup on/off for items (keys from support_startup_list). Same mechanism
+    as Task Manager (StartupApproved), fully reversible; nothing is uninstalled. Only when
+    Patrik asked. Never disable security software (antivirus, SecurityHealth) or drivers'
+    helpers like audio/touchpad services unless he explicitly says so."""
+    s = _need()
+    known = {i.get("Key") for i in (s.startup or [])}
+    bad = [k for k in keys if k not in known]
+    if bad:
+        return {"error": "Ismeretlen kulcs (előbb support_startup_list): " + ", ".join(bad)}
+    s.startup = None
+    out = await _run_and_wait(s, {"t": "startupon" if enabled else "startupoff", "ids": keys}, 90)
+    if s.startup is not None:
+        out["startup_now"] = [{"name": i.get("Name"), "enabled": i.get("Enabled")} for i in s.startup]
+    return out
+
+
+@mcp.tool()
+async def support_cleanup() -> dict:
+    """Delete temporary files on the customer PC: user and Windows temp (older than 1 day),
+    Windows Error Reporting files, downloaded Windows Update packages, Delivery Optimization
+    cache. Never touches personal files or the recycle bin. Returns MB freed and free space.
+    Only when Patrik asked (or approved it after a diagnosis)."""
+    s = _need()
+    s.cleanup = None
+    out = await _run_and_wait(s, {"t": "cleanup"}, 280)
+    if s.cleanup:
+        out["cleanup"] = s.cleanup
+    return out
 
 
 @mcp.tool()

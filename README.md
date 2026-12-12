@@ -41,6 +41,11 @@ The scan changes no drivers; only the ticked items are installed.
 
 Safety: BIOS / firmware items install last, are skipped when a laptop runs on battery, and BitLocker is suspended for one reboot before a BIOS update. The console asks for confirmation and warns when BIOS / firmware is selected. Other manufacturers (Asus, Acer, MSI…) get the Windows Update list only.
 
+## Speed-up (Gépgyorsítás)
+
+- **Startup programs:** lists Run keys (HKCU, HKLM, WOW6432Node) and Startup folders with publisher and command; each item can be switched off / on the same way Task Manager does it (`StartupApproved`), so nothing is deleted and everything is reversible.
+- **Temporary files:** deletes user and Windows temp files older than a day, Windows Error Reporting files, downloaded Windows Update packages (services stopped and restarted around it) and the Delivery Optimization cache; shows MB freed and free space. Personal files and the recycle bin are never touched.
+
 ## Health report (Gépállapot)
 
 Read-only: it changes nothing on the PC. Each item is rated *rendben / figyelmeztetés / súlyos*, with a recommendation where action is needed.
@@ -104,7 +109,7 @@ docker compose up -d --build
   - everything else the agent sends is forwarded to the paired technician
 - `/tech` (session cookie):
   - `connect {id, password}` → `connected` / `connect-fail {reason}`
-  - commands: `install|uninstall|tweaks|driverinstall {ids}`, `update`, `refresh`, `health`, `drivers`, `cancel`, `disconnect`
+  - commands: `install|uninstall|tweaks|driverinstall|startupoff|startupon {ids}`, `update`, `refresh`, `health`, `drivers`, `startup`, `cleanup`, `cancel`, `disconnect`
 
 ## Code signing policy
 

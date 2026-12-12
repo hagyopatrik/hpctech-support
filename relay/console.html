@@ -163,6 +163,14 @@
   .st.mint { color: var(--mint); } .st.amber { color: var(--amber); } .st.danger { color: var(--danger); }
   .tag.bios, .tag.firmware { color: var(--amber); border-color: #5A4A2B; }
   .tag.app { color: #8FD9E8; border-color: #2B4F5A; }
+  .srow { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center; padding: 11px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 6px; }
+  .srow.off { opacity: .6; }
+  .srow .n { font-weight: 600; word-break: break-word; }
+  .srow .v { font-size: 12px; color: var(--muted); margin-top: 3px; word-break: break-all; }
+  .srow .btn { padding: 7px 12px; white-space: nowrap; }
+  .ccard { background: #183A33; border: 1px solid var(--mint); border-radius: 10px; padding: 12px 14px; margin-top: 14px; }
+  .ccard b { color: var(--mint); font-size: 18px; }
+  .ccard .v { font-size: 12px; color: var(--muted); margin-top: 4px; }
   .notes { margin-top: 14px; }
   .notes div { font-size: 13px; color: var(--amber); margin-bottom: 4px; }
 
@@ -256,6 +264,7 @@
     <button data-page="tweaks" data-short="Beállítások">Rendszerbeállítások</button>
     <button data-page="health" data-short="Állapot">Gépállapot</button>
     <button data-page="drivers" data-short="Driverek">Illesztőprogramok</button>
+    <button data-page="speed" data-short="Gyorsítás">Gépgyorsítás</button>
     <button data-page="log">Napló</button>
     <div class="grow"></div>
     <div class="who">Ügyfél<b id="whoId"></b></div>
@@ -290,10 +299,17 @@
       <button class="btn" id="drvNoneBtn">Egyik sem</button>
       <button class="btn primary" id="drvScanBtn">Keresés</button>
     </div>
+    <div class="toolbar hidden" id="speedBar">
+      <span style="color:var(--muted)">Automatikusan induló programok ki/be (visszafordítható, mint a Feladatkezelőben) és ideiglenes fájlok takarítása.</span>
+      <div class="spacer"></div>
+      <button class="btn" id="startupBtn">Lista frissítése</button>
+      <button class="btn primary" id="cleanupBtn">Ideiglenes fájlok törlése</button>
+    </div>
     <div class="page" id="appsPage"></div>
     <div class="page hidden" id="tweaksPage"></div>
     <div class="page hidden" id="healthPage"><div class="hempty" id="healthEmpty">Még nincs felmérés. Indítsd el a „Felmérés indítása” gombbal (kb. 1 perc).</div><div id="healthBody"></div></div>
     <div class="page hidden" id="driversPage"><div class="hempty" id="drvEmpty">Még nem volt keresés. Indítsd a „Keresés” gombbal (pár perc, a gépen semmit nem változtat).</div><div id="drvBody"></div></div>
+    <div class="page hidden" id="speedPage"><div id="cleanBox"></div><div class="hempty" id="speedEmpty">Az automatikusan induló programok listája itt jelenik meg.</div><div id="speedBody"></div></div>
     <div class="page hidden" id="logPage"><div id="log"></div></div>
     <footer>
       <div class="status"><div class="txt" id="statusTxt">Kapcsolódás…</div><div class="bar"><i id="bar"></i></div></div>
@@ -393,6 +409,7 @@ function startSession(id, pc) {
   $('appsPage').textContent = ''; $('tweaksPage').textContent = '';
   $('healthBody').textContent = ''; $('healthEmpty').classList.remove('hidden'); $('printBtn').disabled = true;
   $('drvBody').textContent = ''; $('drvEmpty').classList.remove('hidden');
+  $('speedBody').textContent = ''; $('cleanBox').textContent = ''; $('speedEmpty').classList.remove('hidden');
   $('hCustomer') && ($('hCustomer').value = ''); $('hNote') && ($('hNote').value = '');
   $('banner').classList.add('hidden');
   setStatus('Adatok lekérése az ügyfél gépéről…', 0);
@@ -457,6 +474,8 @@ function agentMsg(m) {
       setStatus(`Keresés kész: ${S.drv.items.length} elérhető frissítés.`, 1);
       return;
     case 'driver': setDriver(m.Key, m.Status); return;
+    case 'startup': S.startup = arr(m.Items); renderStartup(); return;
+    case 'cleanup': renderCleanup(m); return;
     case 'health':
       S.health = m.Report || null;
       renderHealth();
@@ -621,6 +640,9 @@ function updateButtons() {
   $('refreshBtn').disabled = !idle;
   $('healthBtn').disabled = !idle;
   $('drvScanBtn').disabled = !idle;
+  $('startupBtn').disabled = !idle;
+  $('cleanupBtn').disabled = !idle;
+  document.querySelectorAll('#speedBody .srow .btn').forEach((b) => { b.disabled = !idle; });
   $('drvInstallBtn').disabled = !idle || S.drv.sel.size === 0;
   $('drvInstallBtn').textContent = S.drv.sel.size ? `Kiválasztottak telepítése (${S.drv.sel.size})` : 'Kiválasztottak telepítése';
   $('printBtn').disabled = !S.health;
@@ -637,10 +659,13 @@ function setPage(p) {
   $('healthPage').classList.toggle('hidden', p !== 'health');
   $('driversPage').classList.toggle('hidden', p !== 'drivers');
   $('driversBar').classList.toggle('hidden', p !== 'drivers');
+  $('speedPage').classList.toggle('hidden', p !== 'speed');
+  $('speedBar').classList.toggle('hidden', p !== 'speed');
+  if (p === 'speed' && S && !S.startup && !S.busy) { S.mode = 'startup'; send({ t: 'startup' }); setBusy(true, 'startup'); }
   $('appsBar').classList.toggle('hidden', p !== 'apps');
   $('tweaksBar').classList.toggle('hidden', p !== 'tweaks');
   $('healthBar').classList.toggle('hidden', p !== 'health');
-  const tw = p === 'tweaks', hp = p === 'health' || p === 'drivers';
+  const tw = p === 'tweaks', hp = p === 'health' || p === 'drivers' || p === 'speed';
   $('installBtn').classList.toggle('hidden', tw || hp);
   $('uninstallBtn').classList.toggle('hidden', tw || hp);
   $('updateBtn').classList.toggle('hidden', tw || hp);
@@ -689,10 +714,23 @@ const DEMO_HEALTH = {
     { Section: 'Frissítések', Name: 'Függő frissítések', Value: '1 Windows-frissítés, 2 illesztőprogram (utolsó keresés alapján)', Level: 'warn', Advice: 'Telepítetlen Windows-frissítések vannak.' },
     { Section: 'Stabilitás (30 nap)', Name: 'Kékhalál (BSOD)', Value: 'Nem volt', Level: 'ok', Advice: '' },
     { Section: 'Stabilitás (30 nap)', Name: 'Váratlan leállás', Value: '1 alkalom', Level: 'info', Advice: '' },
+    { Section: 'Teljesítmény', Name: 'Processzor-terhelés most', Value: '78%', Level: 'warn', Advice: 'Magas a processzor terhelése.' },
+    { Section: 'Teljesítmény', Name: 'Memóriahasználat most', Value: '91% (7,1 / 7,8 GB)', Level: 'bad', Advice: 'Elfogyott a memória, a gép a lemezre lapoz, ez erős lassulást okoz. Programok bezárása vagy RAM-bővítés.' },
+    { Section: 'Teljesítmény', Name: 'Legtöbb erőforrást használó folyamatok', Value: 'CPU: OneDrive 41%, MsMpEng 18%, chrome 9% | RAM: chrome 1 870 MB, Teams 960 MB, OneDrive 410 MB, explorer 230 MB, MsMpEng 210 MB', Level: 'info', Advice: '' },
+    { Section: 'Teljesítmény', Name: 'Lemezaktivitás most', Value: '34% foglalt · sor: 0', Level: 'ok', Advice: '' },
     { Section: 'Teljesítmény', Name: 'Automatikusan induló programok', Value: '19 db', Level: 'warn', Advice: 'Sok program indul a Windows-szal, ez lassítja az indulást. Gépgyorsítás javasolt.' }
   ],
   Pending: ['2026-12 Cumulative Update for Windows 10 Version 22H2 (KB5050001)']
 };
+const DEMO_STARTUP = [
+  ['OneDrive', 'Microsoft Corporation', 'Felhasználó', '"C:\\Users\\Demo\\AppData\\Local\\Microsoft\\OneDrive\\OneDrive.exe" /background'],
+  ['Teams', 'Microsoft Corporation', 'Felhasználó', '"C:\\Users\\Demo\\AppData\\Local\\Microsoft\\Teams\\Update.exe" --processStart "Teams.exe"'],
+  ['Spotify', 'Spotify Ltd', 'Felhasználó', '"C:\\Users\\Demo\\AppData\\Roaming\\Spotify\\Spotify.exe" /minimized'],
+  ['Steam', 'Valve Corporation', 'Felhasználó', '"C:\\Program Files (x86)\\Steam\\steam.exe" -silent'],
+  ['Adobe Acrobat Update', 'Adobe Inc.', 'Minden felhasználó', '"C:\\Program Files (x86)\\Common Files\\Adobe\\ARM\\1.0\\AdobeARM.exe"'],
+  ['RtkAudUService', 'Realtek Semiconductor', 'Minden felhasználó', '"C:\\Windows\\System32\\RtkAudUService64.exe" -background'],
+  ['SecurityHealth', 'Microsoft Corporation', 'Minden felhasználó', '%windir%\\system32\\SecurityHealthSystray.exe']
+].map(([Name, Publisher, Scope, Command], i) => ({ Key: (i < 4 ? 'HKCU|Run|' : 'HKLM|Run|') + Name, Name, Publisher, Scope, Command, Enabled: true }));
 const DEMO_DRIVERS = [
   { Key: 'dell:0', Source: 'Dell', Name: 'Dell Latitude 5490 System BIOS', Kind: 'bios', Category: 'BIOS · Urgent', Current: '1.18.0', New: '1.38.0', Date: '2025-09-17', Size: '24 MB', Installable: true },
   { Key: 'dell:1', Source: 'Dell', Name: 'Intel UHD Graphics Driver', Kind: 'driver', Category: 'Video · Recommended', Current: '', New: '31.0.101.2130', Date: '2025-06-02', Size: '512 MB', Installable: true },
@@ -706,7 +744,8 @@ function demoEmit(m) { if (DEMO && S) agentMsg(m); }
 const demoWait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function startDemo() {
-  DEMO = { installed: new Set(['Mozilla.Firefox', 'Microsoft.Teams', 'Dell.CommandUpdate']), cancel: false, busy: false };
+  DEMO = { installed: new Set(['Mozilla.Firefox', 'Microsoft.Teams', 'Dell.CommandUpdate']), cancel: false, busy: false,
+    startup: DEMO_STARTUP.map((x) => ({ ...x })) };
   startSession(DEMO_ID, 'DEMO-PC');
   $('banner').textContent = 'DEMÓ MÓD – próbaadatok, valódi gép nincs mögötte. Semmi nem települ és semmi nem fut sehol.';
   $('banner').classList.remove('hidden');
@@ -796,6 +835,37 @@ function demoCommand(m) {
         demoEmit({ T: 'drivers', Items: DEMO_DRIVERS, Notes: ['Demó: a valódi keresés Dell gépen szükség esetén telepíti a Dell Command Update-et.'] });
       });
       return;
+    case 'startup':
+      demoRun('startup', async () => { await demoWait(600); demoEmit({ T: 'startup', Items: d.startup.map((x) => ({ ...x })) }); });
+      return;
+    case 'startupoff':
+    case 'startupon':
+      demoRun(m.t, async () => {
+        await demoWait(500);
+        const res = [];
+        for (const k of ids) {
+          const it = d.startup.find((x) => x.Key === k); if (!it) continue;
+          it.Enabled = m.t === 'startupon';
+          demoEmit({ T: 'log', Text: `  ${it.Name}: ${it.Enabled ? 'bekapcsolva' : 'kikapcsolva'} (demó)`, Color: 'Green' });
+          res.push({ Name: it.Name, Status: 'OK', Via: 'startup' });
+        }
+        demoEmit({ T: 'startup', Items: d.startup.map((x) => ({ ...x })).sort((a, b) => (b.Enabled - a.Enabled) || a.Name.localeCompare(b.Name)) });
+        demoEmit({ T: 'done', Results: res });
+      });
+      return;
+    case 'cleanup':
+      demoRun('cleanup', async (dd) => {
+        const det = [['Felhasználói ideiglenes fájlok', 1840], ['Windows ideiglenes fájlok', 612], ['Hibajelentések (WER)', 96], ['Windows Update letöltések', 2310], ['Kézbesítésoptimalizálás gyorsítótár', 880]];
+        for (let i = 0; i < det.length; i++) {
+          if (dd.cancel || DEMO !== dd) return;
+          demoEmit({ T: 'progress', Done: i, Total: det.length, Name: det[i][0] });
+          await demoWait(500);
+          demoEmit({ T: 'log', Text: `  ${det[i][0]}: ${det[i][1]} MB (demó)`, Color: 'Gray' });
+        }
+        demoEmit({ T: 'cleanup', FreedMB: 5738, FreeGB: 19.6, Details: det.map(([Name, MB]) => ({ Name, MB })) });
+        demoEmit({ T: 'done', Results: [{ Name: 'Ideiglenes fájlok takarítása', Status: 'OK', Via: '5738 MB' }] });
+      });
+      return;
     case 'driverinstall': {
       const items = ids.map((k) => DEMO_DRIVERS.find((x) => x.Key === k)).filter(Boolean)
         .sort((a, b) => (a.Kind === 'bios' || a.Kind === 'firmware') - (b.Kind === 'bios' || b.Kind === 'firmware'))
@@ -873,6 +943,41 @@ function installDrivers() {
   send({ t: 'driverinstall', ids: sel.map((x) => x.Key) });
   setBusy(true, 'driverinstall');
   setStatus('Telepítés indítása…', 0);
+}
+
+// ---------------- speed-up (startup + cleanup) ----------------
+function renderStartup() {
+  const body = $('speedBody'); body.textContent = '';
+  $('speedEmpty').classList.add('hidden');
+  const list = S.startup || [];
+  const on = list.filter((x) => x.Enabled).length;
+  body.appendChild(el('h2', '', `Automatikusan induló programok (${on} bekapcsolva / ${list.length})`));
+  if (!list.length) { body.appendChild(el('div', 'hempty', 'Nincs automatikusan induló program.')); return; }
+  for (const it of list) {
+    const row = el('div', 'srow' + (it.Enabled ? '' : ' off'));
+    const mid = el('div');
+    mid.appendChild(el('div', 'n', it.Name));
+    mid.appendChild(el('div', 'v', [it.Publisher, it.Scope, it.Enabled ? 'bekapcsolva' : 'kikapcsolva'].filter(Boolean).join(' · ')));
+    mid.appendChild(el('div', 'v', it.Command || ''));
+    const b = el('button', 'btn' + (it.Enabled ? '' : ' primary'), it.Enabled ? 'Kikapcsolás' : 'Bekapcsolás');
+    b.disabled = !!S.busy;
+    b.onclick = () => {
+      if (S.busy) return;
+      const t = it.Enabled ? 'startupoff' : 'startupon';
+      S.mode = t; send({ t, ids: [it.Key] }); setBusy(true, t);
+      setStatus((it.Enabled ? 'Kikapcsolás: ' : 'Bekapcsolás: ') + it.Name, 0);
+    };
+    row.append(mid, b);
+    body.appendChild(row);
+  }
+}
+function renderCleanup(m) {
+  const box = $('cleanBox'); box.textContent = '';
+  const c = el('div', 'ccard');
+  c.appendChild(el('b', '', `${Number(m.FreedMB || 0).toLocaleString('hu-HU')} MB felszabadítva`));
+  c.appendChild(document.createTextNode(`  ·  ${m.FreeGB} GB szabad a rendszermeghajtón`));
+  c.appendChild(el('div', 'v', arr(m.Details).map((d) => `${d.Name}: ${d.MB} MB`).join(' · ')));
+  box.appendChild(c);
 }
 
 // ---------------- health report ----------------
@@ -1046,6 +1151,11 @@ $('healthBtn').onclick = () => { S.mode = 'health'; send({ t: 'health' }); setBu
 $('printBtn').onclick = printHealth;
 $('drvScanBtn').onclick = () => { S.mode = 'drivers'; send({ t: 'drivers' }); setBusy(true, 'drivers'); setStatus('Frissítések keresése… (pár perc)', 0); };
 $('drvInstallBtn').onclick = installDrivers;
+$('startupBtn').onclick = () => { S.mode = 'startup'; send({ t: 'startup' }); setBusy(true, 'startup'); };
+$('cleanupBtn').onclick = () => {
+  if (!confirm('Az 1 napnál régebbi ideiglenes fájlok, a Windows Update letöltött telepítői és a hibajelentések törlődnek az ügyfél gépéről. Személyes fájlokhoz nem nyúl. Mehet?')) return;
+  S.mode = 'cleanup'; send({ t: 'cleanup' }); setBusy(true, 'cleanup'); setStatus('Takarítás…', 0);
+};
 $('drvRecBtn').onclick = () => { S.drv.sel = new Set(S.drv.items.filter((x) => x.Installable && (x.Kind === 'driver')).map((x) => x.Key)); paintDrivers(); updateButtons(); };
 $('drvNoneBtn').onclick = () => { S.drv.sel.clear(); paintDrivers(); updateButtons(); };
 $('cancelBtn').onclick = () => { send({ t: 'cancel' }); $('cancelBtn').disabled = true; setStatus('Megszakítás az aktuális lépés után…', 0); };

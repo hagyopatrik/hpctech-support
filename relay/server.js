@@ -35,7 +35,7 @@ if (SESSION_SECRET.length < 32 || !LDAP_URL || !LDAP_BASE_DN || !LDAP_GROUP) {
 }
 
 // Technician -> agent: only these message types are ever forwarded.
-const TECH_COMMANDS = new Set(['install', 'uninstall', 'tweaks', 'update', 'refresh', 'cancel', 'health', 'drivers', 'driverinstall']);
+const TECH_COMMANDS = new Set(['install', 'uninstall', 'tweaks', 'update', 'refresh', 'cancel', 'health', 'drivers', 'driverinstall', 'startup', 'startupoff', 'startupon', 'cleanup']);
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest();

@@ -24,7 +24,7 @@ namespace HpcTech.Support
     /// </summary>
     sealed class SupportWindow
     {
-        static readonly HashSet<string> Commands = new HashSet<string> { "install", "uninstall", "tweaks", "update", "refresh", "cancel", "health", "drivers", "driverinstall" };
+        static readonly HashSet<string> Commands = new HashSet<string> { "install", "uninstall", "tweaks", "update", "refresh", "cancel", "health", "drivers", "driverinstall", "startup", "startupoff", "startupon", "cleanup" };
         const string PasswordChars = "abcdefghjkmnpqrstuvwxyz23456789";
 
         public readonly Window Window;
@@ -218,6 +218,21 @@ namespace HpcTech.Support
                     Log(Who + ": illesztőprogram-frissítések keresése (csak lekérdezés)", "Cyan");
                     engine.Start("Job-DriverScan", "drivers");
                     break;
+                case "startup":
+                    Log(Who + ": automatikusan induló programok lekérdezése", "Cyan");
+                    engine.Start("Job-StartupList", "startup");
+                    break;
+                case "startupoff":
+                case "startupon":
+                    if (ids.Length == 0) return;
+                    Log(Who + (t == "startupoff" ? ": automatikus indulás kikapcsolása – " : ": automatikus indulás bekapcsolása – ")
+                        + string.Join(", ", ids.Select(x => x.Split('|').Last())), "Cyan");
+                    engine.Start(t == "startupoff" ? "Job-StartupOff" : "Job-StartupOn", t, s => s["JobIds"] = ids);
+                    break;
+                case "cleanup":
+                    Log(Who + ": ideiglenes fájlok takarítása", "Cyan");
+                    engine.Start("Job-Cleanup", "cleanup");
+                    break;
                 case "driverinstall":
                     if (ids.Length == 0) return;
                     Log($"{Who}: {ids.Length} illesztőprogram/BIOS frissítés telepítése", "Cyan");
@@ -280,6 +295,9 @@ namespace HpcTech.Support
                     break;
                 case "drivers":
                     statusText.Text = "Illesztőprogram-keresés kész.";
+                    break;
+                case "cleanup":
+                    statusText.Text = "Takarítás kész.";
                     break;
                 case "fatal":
                     statusText.Text = "A winget nem érhető el ezen a gépen.";
