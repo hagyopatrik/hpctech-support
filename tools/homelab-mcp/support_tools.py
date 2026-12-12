@@ -258,6 +258,7 @@ async def support_health_report(only_problems: bool = False) -> dict:
     if s.health is None:
         return {"error": "A felmérés nem fejeződött be időben.", **_job_summary(s)}
     r = s.health
+    globals()["LAST_REPORT"] = r   # used by mail_send(attach_health_report=True)
     items = r.get("Items") or []
     if only_problems:
         items = [i for i in items if i.get("Level") in ("bad", "warn")]

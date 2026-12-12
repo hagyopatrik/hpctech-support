@@ -9,3 +9,11 @@ exposes `support_connect`, `support_status`, `support_health_report`, `support_l
 
 Env in `/opt/homelab-mcp/.env`: `SUPPORT_BOT_TOKEN`, `SUPPORT_RELAY_WS` (default `ws://192.168.1.46:8790/tech`).
 The image needs `websockets>=13`.
+
+## iCloud Mail (`mail_tools.py`)
+
+`mail_send`, `mail_list`, `mail_read`, `mail_folders`, appended after `support_tools.py`.
+Env: `ICLOUD_USER` (Apple ID e-mail), `ICLOUD_APP_PASSWORD` (app-specific password). Senders: diagnosztika@ ("Távdiagnosztika - HPC Tech") for diagnosis mail, ertesites@ ("HPC Tech - Értesítés") otherwise (`MAIL_DIAG_*`, `MAIL_NOTIFY_*` override),
+optional `SUPPORT_RELAY_HTTP`.
+The image needs Playwright + Chromium for the report PDF (`PLAYWRIGHT_BROWSERS_PATH=/ms-playwright`).
+Sent mails are logged to `/data/mail-sent.log` and appended to iCloud "Sent Messages".
