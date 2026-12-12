@@ -56,9 +56,115 @@ function Get-AgentCatalog {
     return @{ Flat = $flat; DefaultPack = @($data.defaultPack) }
 }
 
+# ---------------- Installed-app detection (agent side) ----------------
+# winget export alone misses many apps (installed by their own setup / MSI /
+# OEM image, per-user installs of the signed-in user while we run elevated,
+# Store apps) and Chocolatey folder names are not winget ids. Combine:
+#   1. winget export + Chocolatey lib (engine's Get-InstalledIds), choco ids mapped via the catalog
+#   2. Programs and Features entries of the machine AND of every user hive (HKU\S-1-5-21-*)
+#   3. Store (Appx) packages for all users
+# and report catalog ids only.
+$script:AppxMap = @{
+    'Spotify.Spotify'             = 'SpotifyAB.SpotifyMusic'
+    'Microsoft.Teams'             = 'MSTeams'
+    'Microsoft.VisualStudioCode'  = 'Microsoft.VisualStudioCode'
+    'Microsoft.Office'            = 'Microsoft.Office.Desktop'
+    'Adobe.Acrobat.Reader.64-bit' = 'AdobeAcrobatReaderCoreApp'
+    'VideoLAN.VLC'                = 'VideoLAN.VLC'
+    'Notepad++.Notepad++'         = 'NotepadPlusPlus'
+    'Python.Python.3.13'          = 'PythonSoftwareFoundation.Python.3.13'
+    'Discord.Discord'             = 'Discord'
+    'Mozilla.Firefox'             = 'Mozilla.Firefox'
+}
+
+function Get-AllArpNames {
+    $roots = New-Object System.Collections.ArrayList
+    [void]$roots.Add('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall')
+    [void]$roots.Add('HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall')
+    [void]$roots.Add('HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall')
+    try {
+        foreach ($h in @(Get-ChildItem -LiteralPath 'Registry::HKEY_USERS' -ErrorAction Stop | Where-Object { $_.PSChildName -match '^S-1-5-21-[\d-]+$' })) {
+            [void]$roots.Add("Registry::HKEY_USERS\$($h.PSChildName)\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall")
+            [void]$roots.Add("Registry::HKEY_USERS\$($h.PSChildName)\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall")
+        }
+    } catch {}
+    $names = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($root in $roots) {
+        if (-not (Test-Path -LiteralPath $root)) { continue }
+        foreach ($key in @(Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue)) {
+            try { $dn = (Get-ItemProperty -LiteralPath $key.PSPath -Name DisplayName -ErrorAction Stop).DisplayName } catch { continue }
+            if ($dn) { [void]$names.Add("$dn".Trim()) }
+        }
+    }
+    return $names
+}
+
+# Overrides the engine's Get-ArpEntries (used by the silent uninstall): also looks in
+# the hives of signed-in users, so per-user installs of the customer are found even
+# though the agent runs elevated (possibly as another admin account).
+function Get-ArpEntries([string]$Pattern) {
+    if (-not $Pattern) { return @() }
+    $roots = @(
+        'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall',
+        'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall',
+        'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'
+    )
+    try {
+        $roots += @(Get-ChildItem -LiteralPath 'Registry::HKEY_USERS' -ErrorAction Stop |
+                    Where-Object { $_.PSChildName -match '^S-1-5-21-[\d-]+$' } |
+                    ForEach-Object { "Registry::HKEY_USERS\$($_.PSChildName)\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall" })
+    } catch {}
+    $found = @(); $seen = @{}
+    foreach ($root in $roots) {
+        if (-not (Test-Path -LiteralPath $root)) { continue }
+        foreach ($key in (Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue)) {
+            $p = Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction SilentlyContinue
+            if (-not $p -or -not $p.DisplayName) { continue }
+            if ($p.SystemComponent -eq 1 -or $p.ParentKeyName) { continue }
+            if (-not $p.UninstallString -and -not $p.QuietUninstallString) { continue }
+            if ($p.DisplayName -notlike $Pattern) { continue }
+            $sig = "$($p.DisplayName)|$($p.UninstallString)"
+            if ($seen.ContainsKey($sig)) { continue }
+            $seen[$sig] = $true
+            $found += $p
+        }
+    }
+    return $found
+}
+
+function Get-InstalledIdsEx {
+    $found = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    $raw = @()
+    try { $raw = @(Get-InstalledIds) } catch {}
+    $rawSet = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($r in $raw) { if ($r) { [void]$rawSet.Add("$r") } }
+    $arp = $null
+    try { $arp = Get-AllArpNames } catch {}
+    $appx = @()
+    try { $appx = @(Get-AppxPackage -AllUsers -ErrorAction Stop | ForEach-Object { "$($_.Name)" }) } catch {
+        try { $appx = @(Get-AppxPackage -ErrorAction Stop | ForEach-Object { "$($_.Name)" }) } catch {}
+    }
+    $catalog = @($sync.Flat)
+    foreach ($it in $catalog) {
+        $id = "$($it.Id)"
+        $hit = $rawSet.Contains($id) -or ($it.Choco -and $rawSet.Contains("$($it.Choco)"))
+        if (-not $hit -and $it.Arp -and $arp) {
+            foreach ($n in $arp) { if ($n -like "$($it.Arp)") { $hit = $true; break } }
+        }
+        if (-not $hit -and $script:AppxMap.ContainsKey($id)) {
+            $pat = $script:AppxMap[$id]
+            foreach ($a in $appx) { if ($a -like "$pat*") { $hit = $true; break } }
+        }
+        if ($hit) { [void]$found.Add($id) }
+    }
+    # keep non-catalog winget ids too (harmless; the console only marks catalog apps)
+    foreach ($r in $rawSet) { [void]$found.Add($r) }
+    return ,(@($found))
+}
+
 function Send-Ready {
-    Write-Out 'Detecting installed apps...' 'Cyan'
-    $ids = Get-InstalledIds
+    Write-Out 'Telepített programok felismerése...' 'Cyan'
+    $ids = Get-InstalledIdsEx
     Send-UI @{ T = 'ready'; Version = "$($script:WingetVersion)"; Installed = @($ids) }
 }
 
@@ -835,14 +941,185 @@ function Job-DriverInstall {
     Send-UI @{ T = 'done'; Results = @($results) }
 }
 
+# ---------------- Gépgyorsítás: automatikusan induló programok + takarítás ----------------
+# Startup entries are switched on/off exactly like Task Manager does it: via the
+# StartupApproved registry values (byte 0x02 = enabled, 0x03 = disabled). The Run
+# entry / shortcut itself is never deleted, so everything is reversible.
+$script:StartupSources = @(
+    @{ Hive = 'HKCU'; Run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'; Approved = 'Run'; Scope = 'Felhasználó' },
+    @{ Hive = 'HKLM'; Run = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run'; Approved = 'Run'; Scope = 'Minden felhasználó' },
+    @{ Hive = 'HKLM'; Run = 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run'; Approved = 'Run32'; Scope = 'Minden felhasználó (32 bites)' }
+)
+function Get-ApprovedPath([string]$Hive, [string]$Sub) { "$($Hive):\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\$Sub" }
+
+function Get-StartupEnabled([string]$Hive, [string]$Sub, [string]$Name) {
+    try {
+        $v = (Get-ItemProperty -LiteralPath (Get-ApprovedPath $Hive $Sub) -Name $Name -ErrorAction Stop).$Name
+        if ($v -is [byte[]] -and $v.Length -gt 0) { return (($v[0] -band 1) -eq 0) }
+    } catch {}
+    return $true
+}
+function Get-ExeFromCommand([string]$cmd) {
+    $c = [Environment]::ExpandEnvironmentVariables($cmd.Trim())
+    if ($c.StartsWith('"')) { $e = $c.IndexOf('"', 1); if ($e -gt 1) { return $c.Substring(1, $e - 1) } }
+    $m = [regex]::Match($c, '^(.+?\.(exe|cmd|bat|com|lnk))\b', 'IgnoreCase')
+    if ($m.Success) { return $m.Groups[1].Value }
+    return ($c -split '\s+')[0]
+}
+function Get-Publisher([string]$exe) {
+    try { if ($exe -and (Test-Path -LiteralPath $exe)) { return "$((Get-Item -LiteralPath $exe).VersionInfo.CompanyName)".Trim() } } catch {}
+    return ''
+}
+
+function Get-StartupItems {
+    $items = New-Object System.Collections.ArrayList
+    foreach ($src in $script:StartupSources) {
+        try { $props = Get-ItemProperty -LiteralPath $src.Run -ErrorAction Stop } catch { continue }
+        foreach ($p in $props.PSObject.Properties) {
+            if ($p.Name -like 'PS*') { continue }
+            $cmd = "$($p.Value)"
+            if (-not $cmd) { continue }
+            $exe = Get-ExeFromCommand $cmd
+            [void]$items.Add(@{
+                Key = "$($src.Hive)|$($src.Approved)|$($p.Name)"; Name = $p.Name; Command = $cmd; Scope = $src.Scope
+                Publisher = (Get-Publisher $exe); Enabled = (Get-StartupEnabled $src.Hive $src.Approved $p.Name)
+            })
+        }
+    }
+    foreach ($f in @(@{ Dir = [Environment]::GetFolderPath('Startup'); Hive = 'HKCU'; Scope = 'Felhasználó (Indítópult mappa)' },
+                     @{ Dir = [Environment]::GetFolderPath('CommonStartup'); Hive = 'HKLM'; Scope = 'Minden felhasználó (Indítópult mappa)' })) {
+        if (-not $f.Dir -or -not (Test-Path -LiteralPath $f.Dir)) { continue }
+        foreach ($file in @(Get-ChildItem -LiteralPath $f.Dir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'desktop.ini' })) {
+            $target = $file.FullName
+            if ($file.Extension -eq '.lnk') {
+                try { $target = (New-Object -ComObject WScript.Shell).CreateShortcut($file.FullName).TargetPath } catch {}
+            }
+            [void]$items.Add(@{
+                Key = "$($f.Hive)|StartupFolder|$($file.Name)"; Name = [IO.Path]::GetFileNameWithoutExtension($file.Name); Command = $target
+                Scope = $f.Scope; Publisher = (Get-Publisher $target); Enabled = (Get-StartupEnabled $f.Hive 'StartupFolder' $file.Name)
+            })
+        }
+    }
+    return @($items | Sort-Object { -not $_.Enabled }, { $_.Name })
+}
+
+function Send-StartupList {
+    $list = @(Get-StartupItems)
+    $on = @($list | Where-Object { $_.Enabled }).Count
+    Write-Out "Automatikusan induló programok: $($list.Count) db, ebből $on bekapcsolva." 'Gray'
+    Send-UI @{ T = 'startup'; Items = $list }
+}
+
+function Job-StartupList {
+    Write-Out 'Automatikusan induló programok lekérdezése...' 'Cyan'
+    Send-StartupList
+}
+
+function Job-StartupSet([bool]$Enable) {
+    $known = @{}; foreach ($it in @(Get-StartupItems)) { $known[$it.Key] = $it }
+    $results = New-Object System.Collections.ArrayList
+    foreach ($k in @($sync.JobIds)) {
+        $it = $known["$k"]
+        if (-not $it) { Write-Out "  Ismeretlen tétel: $k" 'Yellow'; continue }
+        $parts = "$k" -split '\|', 3
+        $path = Get-ApprovedPath $parts[0] $parts[1]
+        try {
+            if (-not (Test-Path -LiteralPath $path)) { New-Item -Path $path -Force | Out-Null }
+            $bytes = New-Object byte[] 12
+            if ($Enable) { $bytes[0] = 2 } else {
+                $bytes[0] = 3
+                [BitConverter]::GetBytes([DateTime]::UtcNow.ToFileTimeUtc()).CopyTo($bytes, 4)
+            }
+            New-ItemProperty -LiteralPath $path -Name $parts[2] -PropertyType Binary -Value $bytes -Force | Out-Null
+            Write-Out ("  {0}: {1}" -f $it.Name, $(if ($Enable) { 'bekapcsolva' } else { 'kikapcsolva' })) 'Green'
+            [void]$results.Add(@{ Name = $it.Name; Status = 'OK'; Via = 'startup' })
+        } catch {
+            Write-Out "  [!!] $($it.Name): $($_.Exception.Message)" 'Red'
+            [void]$results.Add(@{ Name = $it.Name; Status = 'Failed'; Via = 'startup' })
+        }
+    }
+    Send-StartupList
+    Send-UI @{ T = 'done'; Results = @($results) }
+}
+function Job-StartupOff { Job-StartupSet $false }
+function Job-StartupOn { Job-StartupSet $true }
+
+function Remove-OldFiles([string]$Path, [int]$MinAgeHours = 24) {
+    # Deletes files older than MinAgeHours under Path (in-use files are skipped); returns bytes freed
+    if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return 0 }
+    $limit = (Get-Date).AddHours(-$MinAgeHours)
+    $freed = 0
+    foreach ($f in @(Get-ChildItem -LiteralPath $Path -Recurse -Force -File -ErrorAction SilentlyContinue)) {
+        if ($sync.Cancel) { break }
+        if ($f.LastWriteTime -gt $limit) { continue }
+        try { $len = $f.Length; Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop; $freed += $len } catch {}
+    }
+    foreach ($d in @(Get-ChildItem -LiteralPath $Path -Recurse -Force -Directory -ErrorAction SilentlyContinue | Sort-Object { $_.FullName.Length } -Descending)) {
+        try { if (-not (Get-ChildItem -LiteralPath $d.FullName -Force -ErrorAction Stop | Select-Object -First 1)) { Remove-Item -LiteralPath $d.FullName -Force -ErrorAction Stop } } catch {}
+    }
+    return $freed
+}
+
+function Job-Cleanup {
+    Write-Out 'Ideiglenes fájlok takarítása (csak 1 napnál régebbi, nem használt fájlok)...' 'Cyan'
+    $drive = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$($env:SystemDrive)'" -ErrorAction SilentlyContinue
+    $before = $(if ($drive) { [double]$drive.FreeSpace } else { 0 })
+    $win = $env:SystemRoot
+    $steps = @(
+        @{ Name = 'Felhasználói ideiglenes fájlok'; Path = $env:TEMP },
+        @{ Name = 'Windows ideiglenes fájlok'; Path = (Join-Path $win 'Temp') },
+        @{ Name = 'Hibajelentések (WER)'; Path = (Join-Path $env:ProgramData 'Microsoft\Windows\WER') },
+        @{ Name = 'Windows Update letöltések'; Path = (Join-Path $win 'SoftwareDistribution\Download'); Wu = $true },
+        @{ Name = 'Kézbesítésoptimalizálás gyorsítótár'; Do = 'DO' }
+    )
+    $details = New-Object System.Collections.ArrayList
+    $i = 0
+    foreach ($s in $steps) {
+        if ($sync.Cancel) { break }
+        Send-UI @{ T = 'progress'; Done = $i; Total = $steps.Count; Name = $s.Name }
+        $freed = 0
+        try {
+            if ($s.Do -eq 'DO') {
+                if (Get-Command Delete-DeliveryOptimizationCache -ErrorAction SilentlyContinue) {
+                    $sz = 0; try { $sz = [double](Get-DOConfig -ErrorAction Stop).CacheSizeBytes } catch {}
+                    Delete-DeliveryOptimizationCache -Force -ErrorAction Stop | Out-Null
+                    $freed = $sz
+                }
+            } elseif ($s.Wu) {
+                $svc = @('wuauserv', 'bits') | ForEach-Object { Get-Service $_ -ErrorAction SilentlyContinue } | Where-Object { $_.Status -eq 'Running' }
+                foreach ($x in $svc) { try { Stop-Service $x.Name -Force -ErrorAction Stop } catch {} }
+                $freed = Remove-OldFiles $s.Path 0
+                foreach ($x in $svc) { try { Start-Service $x.Name -ErrorAction Stop } catch {} }
+            } else {
+                $freed = Remove-OldFiles $s.Path 24
+            }
+        } catch { Write-Out "  [!] $($s.Name): $($_.Exception.Message)" 'Yellow' }
+        $mb = [math]::Round($freed / 1MB)
+        Write-Out ("  {0}: {1:N0} MB" -f $s.Name, $mb) 'Gray'
+        [void]$details.Add(@{ Name = $s.Name; MB = $mb })
+        $i++
+    }
+    $drive = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$($env:SystemDrive)'" -ErrorAction SilentlyContinue
+    $after = $(if ($drive) { [double]$drive.FreeSpace } else { 0 })
+    $total = [math]::Max(0, [math]::Round(($after - $before) / 1MB))
+    $free = $(if ($drive) { [math]::Round($after / 1GB, 1) } else { 0 })
+    Write-Out ("Takarítás kész: kb. {0:N0} MB felszabadult, {1} GB szabad a {2} meghajtón." -f $total, $free, $env:SystemDrive) 'Green'
+    Send-UI @{ T = 'cleanup'; FreedMB = $total; FreeGB = $free; Details = @($details) }
+    Send-UI @{ T = 'done'; Results = @(@{ Name = 'Ideiglenes fájlok takarítása'; Status = 'OK'; Via = "$total MB" }) }
+}
+
 # Used by the CI self-test: everything except winget.
 function Job-SelfTest {
     $catalog = Get-AgentCatalog
     $sync.Flat = $catalog.Flat
-    $missing = @('Install-App', 'Uninstall-App', 'Update-All', 'Get-Tweaks', 'Invoke-Tweak', 'Initialize-Winget', 'Get-InstalledIds',
+    $missing = @('Install-App', 'Uninstall-App', 'Update-All', 'Get-Tweaks', 'Invoke-Tweak', 'Initialize-Winget', 'Get-InstalledIds', 'Get-InstalledIdsEx',
                  'Invoke-SilentArpUninstall', 'Test-OemMatch', 'New-RestorePoint', 'Get-HealthReport',
-                 'Job-DriverScan', 'Job-DriverInstall', 'Get-WuDriverUpdates', 'Get-DellUpdates', 'Get-LenovoUpdates', 'Get-HpUpdates') | Where-Object { -not (Get-Command $_ -ErrorAction SilentlyContinue) }
+                 'Job-DriverScan', 'Job-DriverInstall', 'Job-StartupList', 'Job-StartupOff', 'Job-StartupOn', 'Job-Cleanup', 'Get-WuDriverUpdates', 'Get-DellUpdates', 'Get-LenovoUpdates', 'Get-HpUpdates') | Where-Object { -not (Get-Command $_ -ErrorAction SilentlyContinue) }
     $health = 0
     try { $script:HPending = @(); $hr = Get-HealthReport -Quick; if ($hr) { $health = @($hr.Items).Count } } catch { Write-Out "health: $($_.Exception.Message)" 'Red' }
-    Send-UI @{ T = 'selftest'; Apps = $catalog.Flat.Count; Tweaks = @(Get-Tweaks).Count; Health = $health; Missing = @($missing) }
+    $detected = -1
+    try { $detected = @(Get-InstalledIdsEx).Count } catch { Write-Out "detect: $($_.Exception.Message)" 'Red' }
+    $startup = -1
+    try { $startup = @(Get-StartupItems).Count } catch { Write-Out "startup: $($_.Exception.Message)" 'Red' }
+    Send-UI @{ T = 'selftest'; Apps = $catalog.Flat.Count; Tweaks = @(Get-Tweaks).Count; Health = $health; Startup = $startup; Detected = $detected; Missing = @($missing) }
 }

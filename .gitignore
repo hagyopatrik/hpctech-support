@@ -5,3 +5,4 @@ agent/Resources/apps.json
 out/
 relay/node_modules/
 relay/.env
+relay/data/

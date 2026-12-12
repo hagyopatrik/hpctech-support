@@ -24,7 +24,7 @@ MAIL_SENDERS = {
                   os.environ.get("MAIL_NOTIFY_NAME", "HPC Tech - Értesítés")),
 }
 MAIL_LOG = os.environ.get("MAIL_LOG", "/data/mail-sent.log")
-SUPPORT_RELAY_HTTP = os.environ.get("SUPPORT_RELAY_HTTP", "http://192.168.1.46:8790/")
+SUPPORT_RELAY_HTTP = os.environ.get("SUPPORT_RELAY_HTTP", "")
 SMTP_HOST, SMTP_PORT = "smtp.mail.me.com", 587
 IMAP_HOST, IMAP_PORT = "imap.mail.me.com", 993
 SENT_FOLDER = os.environ.get("MAIL_SENT_FOLDER", "Sent Messages")
@@ -51,6 +51,8 @@ REPORT_JS = """([rep, customer, note]) => {
 
 async def _render_report_pdf(report: dict, customer: str, note: str) -> bytes:
     from playwright.async_api import async_playwright
+    if not SUPPORT_RELAY_HTTP:
+        raise RuntimeError("SUPPORT_RELAY_HTTP nincs beállítva")
     async with httpx.AsyncClient(timeout=20) as c:
         page_html = (await c.get(SUPPORT_RELAY_HTTP)).text
     async with async_playwright() as p:

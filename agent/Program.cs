@@ -146,7 +146,7 @@ namespace HpcTech.Support
                 }
                 result["engineLog"] = logs;
                 if (!(result.TryGetValue("engine", out var e) && e is Dictionary<string, object> ed
-                      && Convert.ToInt32(ed["Apps"]) > 0 && Convert.ToInt32(ed["Health"]) > 0
+                      && Convert.ToInt32(ed["Apps"]) > 0 && Convert.ToInt32(ed["Health"]) > 0 && Convert.ToInt32(ed["Startup"]) >= 0
                       && ((List<object>)ed["Missing"]).Count == 0)) ok = false;
             }
             catch (Exception ex) { ok = false; result["engine"] = ex.ToString(); }

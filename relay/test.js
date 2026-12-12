@@ -31,7 +31,7 @@ function agent(password, resumeId, resume) {
       a.j({ t: 'join-result', ok: good });
       if (good) a.j({ T: 'info', Pc: 'TEST-PC', Catalog: [{ Num: 1, Name: 'Chrome', Id: 'Google.Chrome' }] });
     }
-    if (['install', 'uninstall', 'tweaks', 'update', 'refresh', 'cancel', 'health', 'drivers', 'driverinstall', 'tech-left', 'evil', 'tech-join2'].includes(m.t)) a.cmds.push(m);
+    if (['install', 'uninstall', 'tweaks', 'update', 'refresh', 'cancel', 'health', 'drivers', 'driverinstall', 'startup', 'startupoff', 'startupon', 'cleanup', 'tech-left', 'evil', 'tech-join2'].includes(m.t)) a.cmds.push(m);
   });
   return a;
 }

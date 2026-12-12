@@ -35,7 +35,7 @@ if (SESSION_SECRET.length < 32 || !LDAP_URL || !LDAP_BASE_DN || !LDAP_GROUP) {
 }
 
 // Technician -> agent: only these message types are ever forwarded.
-const TECH_COMMANDS = new Set(['install', 'uninstall', 'tweaks', 'update', 'refresh', 'cancel', 'health', 'drivers', 'driverinstall']);
+const TECH_COMMANDS = new Set(['install', 'uninstall', 'tweaks', 'update', 'refresh', 'cancel', 'health', 'drivers', 'driverinstall', 'startup', 'startupoff', 'startupon', 'cleanup']);
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest();
@@ -142,6 +142,62 @@ function clientIp(req) {
 // id -> { id, resume, ws|null, tech|null, pending|null, pc, graceTimer }
 const agents = new Map();
 
+// ---------------- session history (munkanapló) ----------------
+// One JSON line per finished technician session: who, which PC, how long,
+// which commands and their results. Shown on the console's Előzmények page.
+const HISTORY_FILE = process.env.HISTORY_FILE || '/data/sessions.jsonl';
+const HISTORY_MAX = 2000;
+let historyOk = true;
+try { fs.mkdirSync(path.dirname(HISTORY_FILE), { recursive: true }); fs.accessSync(path.dirname(HISTORY_FILE), fs.constants.W_OK); }
+catch { historyOk = false; console.error('session history disabled: ' + path.dirname(HISTORY_FILE) + ' not writable'); }
+
+function startHistory(tech, agent) {
+  tech.hist = { id: agent.id, pc: agent.pc, tech: tech.user, ai: !!tech.bot, start: Date.now(), cmds: [], results: [], info: {} };
+}
+function noteAgentMsg(tech, raw) {
+  const h = tech && tech.hist;
+  if (!h || raw.length > 600 * 1024) return;
+  let m; try { m = JSON.parse(raw); } catch { return; }
+  if (m.T === 'info') h.info = { manufacturer: m.Manufacturer || '', model: m.Model || '', os: m.Os || '' };
+  else if (m.T === 'done' && Array.isArray(m.Results)) {
+    const rs = m.Results.slice(0, 50).map((r) => ({ name: String(r.Name || '').slice(0, 80), status: String(r.Status || '') }));
+    h.results.push({ mode: h.lastCmd || '', ok: rs.filter((r) => /^(OK|Already|Reboot)$/.test(r.status)).length, failed: rs.filter((r) => r.status === 'Failed').length, items: rs });
+  } else if (m.T === 'health' && m.Report && Array.isArray(m.Report.Items)) {
+    const it = m.Report.Items;
+    h.health = { bad: it.filter((x) => x.Level === 'bad').length, warn: it.filter((x) => x.Level === 'warn').length };
+  } else if (m.T === 'cleanup') h.cleanupMB = Number(m.FreedMB) || 0;
+}
+function noteCmd(tech, t, ids) {
+  if (!tech.hist) return;
+  tech.hist.lastCmd = t;
+  if (t === 'refresh') return;
+  tech.hist.cmds.push({ t, n: ids ? ids.length : 0, ids: ids ? ids.slice(0, 10) : undefined, at: Date.now() });
+}
+function finishHistory(tech) {
+  const h = tech && tech.hist;
+  if (!h) return;
+  tech.hist = null;
+  if (!historyOk) return;
+  const end = Date.now();
+  const rec = { id: h.id, pc: h.pc, ...h.info, tech: h.tech, ai: h.ai, start: new Date(h.start).toISOString(), end: new Date(end).toISOString(),
+    minutes: Math.max(1, Math.round((end - h.start) / 60000)), cmds: h.cmds, results: h.results, health: h.health, cleanupMB: h.cleanupMB };
+  fs.appendFile(HISTORY_FILE, JSON.stringify(rec) + '\n', (err) => {
+    if (err) return log('history write failed', err.message);
+    fs.stat(HISTORY_FILE, (e, st) => {
+      if (e || st.size < 4 * 1024 * 1024) return;
+      const lines = fs.readFileSync(HISTORY_FILE, 'utf8').trim().split('\n');
+      fs.writeFileSync(HISTORY_FILE, lines.slice(-HISTORY_MAX).join('\n') + '\n');
+    });
+  });
+}
+function readHistory(limit) {
+  if (!historyOk) return [];
+  try {
+    const lines = fs.readFileSync(HISTORY_FILE, 'utf8').trim().split('\n').filter(Boolean);
+    return lines.slice(-limit).reverse().map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  } catch { return []; }
+}
+
 function newId() {
   for (;;) {
     const id = String(crypto.randomInt(100000000, 1000000000));
@@ -164,6 +220,7 @@ function unpair(agent, notifyTech) {
   const tech = agent.tech;
   agent.tech = null;
   if (tech) {
+    finishHistory(tech);
     tech.agent = null;
     if (notifyTech) send(tech, { t: 'agent-left' });
   }
@@ -185,6 +242,11 @@ function sendJson(res, code, obj, extra = {}) {
 
 async function handleApi(req, res, url) {
   const ip = clientIp(req);
+  if (url.pathname === '/api/sessions' && req.method === 'GET') {
+    if (!readSession(req)) return sendJson(res, 401, { error: 'login' });
+    const limit = Math.min(1000, Math.max(1, Number(url.searchParams.get('limit')) || 300));
+    return sendJson(res, 200, { sessions: readHistory(limit) });
+  }
   if (url.pathname === '/api/me' && req.method === 'GET') {
     const s = readSession(req);
     return s ? sendJson(res, 200, { user: s.u }) : sendJson(res, 401, { error: 'login' });
@@ -321,6 +383,7 @@ function onAgent(ws, ip) {
         agent.tech = tech;
         tech.agent = agent;
         tech.fails = 0;
+        startHistory(tech, agent);
         log('paired', agent.id, 'by', tech.user);
         send(tech, { t: 'connected', id: agent.id, pc: agent.pc });
       } else {
@@ -331,7 +394,11 @@ function onAgent(ws, ip) {
     }
 
     // Everything else goes to the paired technician (status, log, info...)
-    if (agent.tech) agent.tech.send(data.toString('utf8'));
+    if (agent.tech) {
+      const raw = data.toString('utf8');
+      noteAgentMsg(agent.tech, raw);
+      agent.tech.send(raw);
+    }
   });
 
   ws.on('close', () => {
@@ -394,6 +461,7 @@ function onTech(ws, ip, session) {
       const out = { t: m.t };
       if (Array.isArray(m.ids)) out.ids = m.ids.filter((x) => typeof x === 'string').slice(0, 200).map((x) => x.slice(0, 120));
       log('cmd', ws.agent.id, ws.user, m.t, out.ids ? out.ids.join(',') : '');
+      noteCmd(ws, m.t, out.ids);
       return send(ws.agent.ws, out);
     }
   });
