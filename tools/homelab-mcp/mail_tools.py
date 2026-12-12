@@ -91,12 +91,54 @@ def _imap_append_sent(raw: bytes) -> bool:
     try:
         m = _imap()
         try:
-            typ, _ = m.append(f'"{SENT_FOLDER}"', "(\\Seen)", imaplib.Time2Internaldate(time.time()), raw)
+            typ, _ = m.append(_mbox(SENT_FOLDER), "(\\Seen)", imaplib.Time2Internaldate(time.time()), raw)
             return typ == "OK"
         finally:
             m.logout()
     except Exception:
         return False
+
+
+def _imap_utf7_decode(name: str) -> str:
+    """IMAP modified UTF-7 (RFC 3501) -> str, e.g. 'Jo&AwE-Szaki' -> 'JóSzaki'."""
+    import base64
+    out, i = [], 0
+    while i < len(name):
+        if name[i] == "&":
+            j = name.index("-", i)
+            if j == i + 1:
+                out.append("&")
+            else:
+                b = name[i + 1:j].replace(",", "/")
+                out.append(base64.b64decode(b + "=" * (-len(b) % 4)).decode("utf-16-be"))
+            i = j + 1
+        else:
+            out.append(name[i]); i += 1
+    return "".join(out)
+
+
+def _imap_utf7_encode(name: str) -> str:
+    import base64
+    out, buf = [], []
+
+    def flush():
+        if buf:
+            b = base64.b64encode("".join(buf).encode("utf-16-be")).decode().rstrip("=").replace("/", ",")
+            out.append("&" + b + "-"); buf.clear()
+    for ch in name:
+        if 0x20 <= ord(ch) <= 0x7e:
+            flush(); out.append("&-" if ch == "&" else ch)
+        else:
+            buf.append(ch)
+    flush()
+    return "".join(out)
+
+
+def _mbox(folder: str) -> str:
+    f = folder.strip().strip('"')
+    if not (f.isascii() and "&" in f):      # already in IMAP modified UTF-7 -> keep
+        f = _imap_utf7_encode(f)
+    return '"' + f.replace('"', '\\"') + '"'
 
 
 def _clean_addrs(xs: list[str] | None) -> list[str]:
@@ -183,7 +225,7 @@ def _hdr(v) -> str:
 def _list_sync(folder: str, limit: int, unread_only: bool, from_contains: str, subject_contains: str, since_days: int) -> list[dict]:
     m = _imap()
     try:
-        typ, _ = m.select(f'"{folder}"', readonly=True)
+        typ, _ = m.select(_mbox(folder), readonly=True)
         if typ != "OK":
             raise RuntimeError(f"Nincs ilyen mappa: {folder}")
         since = (datetime.now() - __import__("datetime").timedelta(days=max(1, since_days))).strftime("%d-%b-%Y")
@@ -234,7 +276,7 @@ def _html_to_text(s: str) -> str:
 def _read_sync(uid: str, folder: str, max_chars: int) -> dict:
     m = _imap()
     try:
-        typ, _ = m.select(f'"{folder}"', readonly=True)
+        typ, _ = m.select(_mbox(folder), readonly=True)
         if typ != "OK":
             raise RuntimeError(f"Nincs ilyen mappa: {folder}")
         typ, d = m.uid("FETCH", uid.encode(), "(BODY.PEEK[])")
@@ -317,7 +359,7 @@ async def mail_folders() -> dict:
                 s = line.decode(errors="replace")
                 mm = re.search(r'"([^"]+)"\s*$|\s(\S+)$', s)
                 if mm:
-                    out.append(mm.group(1) or mm.group(2))
+                    out.append(_imap_utf7_decode((mm.group(1) or mm.group(2)).strip('"')))
             return out
         finally:
             m.logout()
