@@ -426,6 +426,48 @@ function Get-HealthReport([switch]$Quick) {
 
     # ---- Teljesítmény ----
     Write-Out ' Teljesítmény...' 'Gray'
+    & $add (Invoke-HCheck 'Teljesítmény' 'Processzor-terhelés most' {
+        $samples = @()
+        for ($k = 0; $k -lt 3; $k++) {
+            $samples += (Get-CimInstance Win32_Processor -ErrorAction Stop | Measure-Object -Property LoadPercentage -Average).Average
+            Start-Sleep -Milliseconds 700
+        }
+        $cpu = [math]::Round(($samples | Measure-Object -Average).Average)
+        if ($cpu -ge 85) { New-HItem 'Teljesítmény' 'Processzor-terhelés most' "$cpu%" 'bad' 'A processzor tartósan túlterhelt. Nézd meg a sokat használó folyamatokat.' }
+        elseif ($cpu -ge 60) { New-HItem 'Teljesítmény' 'Processzor-terhelés most' "$cpu%" 'warn' 'Magas a processzor terhelése.' }
+        else { New-HItem 'Teljesítmény' 'Processzor-terhelés most' "$cpu%" 'ok' }
+    })
+    & $add (Invoke-HCheck 'Teljesítmény' 'Memóriahasználat most' {
+        $os2 = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
+        $usedPct = [math]::Round(100 * ($os2.TotalVisibleMemorySize - $os2.FreePhysicalMemory) / $os2.TotalVisibleMemorySize)
+        $v = "$usedPct% ($('{0:N1}' -f (($os2.TotalVisibleMemorySize - $os2.FreePhysicalMemory) / 1MB)) / $('{0:N1}' -f ($os2.TotalVisibleMemorySize / 1MB)) GB)"
+        if ($usedPct -ge 90) { New-HItem 'Teljesítmény' 'Memóriahasználat most' $v 'bad' 'Elfogyott a memória, a gép a lemezre lapoz, ez erős lassulást okoz. Programok bezárása vagy RAM-bővítés.' }
+        elseif ($usedPct -ge 80) { New-HItem 'Teljesítmény' 'Memóriahasználat most' $v 'warn' 'Magas a memóriahasználat.' }
+        else { New-HItem 'Teljesítmény' 'Memóriahasználat most' $v 'ok' }
+    })
+    & $add (Invoke-HCheck 'Teljesítmény' 'Legtöbb erőforrást használó folyamatok' {
+        $cores = [Environment]::ProcessorCount
+        # formatted perf counters need a previous sample: prime, wait, then read
+        $null = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -ErrorAction Stop
+        $null = Get-CimInstance Win32_PerfFormattedData_PerfDisk_PhysicalDisk -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 1500
+        $procs = @(Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -ErrorAction Stop |
+                   Where-Object { $_.Name -ne '_Total' -and $_.Name -ne 'Idle' -and $_.IDProcess -ne 0 })
+        $byCpu = $procs | Sort-Object PercentProcessorTime -Descending | Select-Object -First 5 |
+                 Where-Object { $_.PercentProcessorTime -gt 0 } |
+                 ForEach-Object { '{0} {1}%' -f ($_.Name -replace '#\d+$', ''), [math]::Round($_.PercentProcessorTime / $cores) }
+        $byRam = $procs | Sort-Object WorkingSetPrivate -Descending | Select-Object -First 5 |
+                 ForEach-Object { '{0} {1:N0} MB' -f ($_.Name -replace '#\d+$', ''), ($_.WorkingSetPrivate / 1MB) }
+        $v = 'CPU: ' + $(if ($byCpu) { ($byCpu -join ', ') } else { 'nincs jelentős terhelés' }) + ' | RAM: ' + ($byRam -join ', ')
+        New-HItem 'Teljesítmény' 'Legtöbb erőforrást használó folyamatok' $v 'info'
+    })
+    & $add (Invoke-HCheck 'Teljesítmény' 'Lemezaktivitás most' {
+        $d = Get-CimInstance Win32_PerfFormattedData_PerfDisk_PhysicalDisk -Filter "Name='_Total'" -ErrorAction Stop
+        $busy = [math]::Min(100, [int]$d.PercentDiskTime)
+        $v = "$busy% foglalt · sor: $($d.CurrentDiskQueueLength)"
+        if ($busy -ge 90) { New-HItem 'Teljesítmény' 'Lemezaktivitás most' $v 'warn' 'A meghajtó folyamatosan dolgozik (HDD-n ez tipikus lassulási ok).' }
+        else { New-HItem 'Teljesítmény' 'Lemezaktivitás most' $v 'ok' }
+    })
     & $add (Invoke-HCheck 'Teljesítmény' 'Automatikusan induló programok' {
         $n = @(Get-CimInstance Win32_StartupCommand -ErrorAction Stop).Count
         if ($n -gt 15) { New-HItem 'Teljesítmény' 'Automatikusan induló programok' "$n db" 'warn' 'Sok program indul a Windows-szal, ez lassítja az indulást. Gépgyorsítás javasolt.' }

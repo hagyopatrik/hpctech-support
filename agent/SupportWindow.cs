@@ -138,8 +138,17 @@ namespace HpcTech.Support
                         fails = 0;
                         relay.Send(new Dictionary<string, object> { { "t", "join-result" }, { "ok", true } });
                         techOn = true;
-                        SetConn(Mint, "A HPC Tech munkatársa csatlakozott");
-                        Log("A HPC Tech munkatársa csatlakozott.", "Green");
+                        techAi = Str(m, "by") == "ai";
+                        if (techAi)
+                        {
+                            SetConn(Mint, "A HPC Tech AI asszisztense csatlakozott");
+                            Log("A HPC Tech AI asszisztense csatlakozott (Patrik megbízásából).", "Green");
+                        }
+                        else
+                        {
+                            SetConn(Mint, "A HPC Tech munkatársa csatlakozott");
+                            Log("A HPC Tech munkatársa csatlakozott.", "Green");
+                        }
                         if (info != null) SendInfo();
                         if (lastReady != null) relay.Send(Program.Plain(lastReady));
                         if (engine.Busy) relay.Send(new Dictionary<string, object> { { "T", "busy" }, { "Busy", true }, { "Mode", Convert.ToString(engine.Sync["JobMode"]) } });
@@ -162,7 +171,7 @@ namespace HpcTech.Support
                     if (!techOn) return;
                     techOn = false;
                     SetConn(Muted, "Várakozás a munkatársra");
-                    Log("A munkatárs lecsatlakozott.", "Yellow");
+                    Log(techAi ? "Az AI asszisztens lecsatlakozott." : "A munkatárs lecsatlakozott.", "Yellow");
                     return;
             }
 
@@ -173,7 +182,7 @@ namespace HpcTech.Support
         {
             if (t == "cancel")
             {
-                if (engine.Busy) { engine.Cancel(); Log("Munkatárs: megszakítás az aktuális lépés után.", "Cyan"); }
+                if (engine.Busy) { engine.Cancel(); Log(Who + ": megszakítás az aktuális lépés után.", "Cyan"); }
                 return;
             }
             if (engine.Busy) { ToTech(new Hashtable { { "T", "error" }, { "Text", "Már fut egy művelet." } }); return; }
@@ -186,36 +195,39 @@ namespace HpcTech.Support
                 case "install":
                 case "uninstall":
                     if (ids.Length == 0) return;
-                    Log((t == "install" ? "Munkatárs: telepítés – " : "Munkatárs: eltávolítás – ") + string.Join(", ", ids), "Cyan");
+                    Log(Who + (t == "install" ? ": telepítés – " : ": eltávolítás – ") + string.Join(", ", ids), "Cyan");
                     engine.Start("Job-Apps", t, s => s["JobIds"] = ids);
                     break;
                 case "tweaks":
                     if (ids.Length == 0) return;
-                    Log("Munkatárs: rendszerbeállítások alkalmazása", "Cyan");
+                    Log(Who + ": rendszerbeállítások alkalmazása", "Cyan");
                     engine.Start("Job-Tweaks", "tweaks", s => s["JobTweaks"] = ids);
                     break;
                 case "update":
-                    Log("Munkatárs: összes program frissítése", "Cyan");
+                    Log(Who + ": összes program frissítése", "Cyan");
                     engine.Start("Job-Update", "update");
                     break;
                 case "refresh":
                     engine.Start("Job-Refresh", "startup");
                     break;
                 case "health":
-                    Log("Munkatárs: gépállapot felmérése (csak lekérdezés)", "Cyan");
+                    Log(Who + ": gépállapot felmérése (csak lekérdezés)", "Cyan");
                     engine.Start("Job-Health", "health");
                     break;
                 case "drivers":
-                    Log("Munkatárs: illesztőprogram-frissítések keresése (csak lekérdezés)", "Cyan");
+                    Log(Who + ": illesztőprogram-frissítések keresése (csak lekérdezés)", "Cyan");
                     engine.Start("Job-DriverScan", "drivers");
                     break;
                 case "driverinstall":
                     if (ids.Length == 0) return;
-                    Log($"Munkatárs: {ids.Length} illesztőprogram/BIOS frissítés telepítése", "Cyan");
+                    Log($"{Who}: {ids.Length} illesztőprogram/BIOS frissítés telepítése", "Cyan");
                     engine.Start("Job-DriverInstall", "driverinstall", s => s["JobIds"] = ids);
                     break;
             }
         }
+
+        bool techAi;
+        string Who => techAi ? "AI asszisztens" : "Munkatárs";
 
         void SendInfo()
         {
